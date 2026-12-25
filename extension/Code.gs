@@ -74,11 +74,11 @@ function applyRowVisualStyle_(sh, rowIdx, numCols, linkCol0Idx, isKhop) {
   const rowRng = sh.getRange(rowIdx, 1, 1, numCols);
   if (isKhop) {
     rowRng.setBackground("#F0FDF4").setFontColor("#111111").setFontLine("none").setFontWeight("normal").setWrap(true);
-    sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
   } else {
     rowRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
-    sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#5C85B8").setFontLine("line-through").setHorizontalAlignment("center");
   }
+  // Cột "Xem chi tiết" luôn giữ màu xanh gạch chân rõ ràng để bấm xem được ở mọi trạng thái
+  sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
 }
 
 function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, noun, showKhopBadge) {
@@ -458,7 +458,7 @@ function onEdit(e) {
           const newRng = shDel.getRange(2, 1, 1, 13);
           newRng.setValues([targetRow]);
           newRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
-          shDel.getRange(2, 11).setFontColor("#5C85B8").setFontLine("line-through").setHorizontalAlignment("center");
+          shDel.getRange(2, 11).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
           applyStatusDropdown_(shDel, 2, 1, 13, getStatusOptionsForTab_(SHEET_DELETED));
         }
 
