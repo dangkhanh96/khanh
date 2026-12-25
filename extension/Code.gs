@@ -57,15 +57,15 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
   const forms = range.getFormulas();
 
   try { sh.expandAllRowGroups(); } catch (_) {}
-  try {
-    for (let r = 2; r <= lastRow; r++) {
+  for (let r = 2; r <= lastRow; r++) {
+    try {
       let g = sh.getRowGroup(r, 1);
       while (g) {
         g.remove();
         g = sh.getRowGroup(r, 1);
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   sh.showRows(2, lastRow - 1);
   range.breakApart();
 
