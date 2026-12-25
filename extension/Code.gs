@@ -2,6 +2,7 @@ const SECRET_KEY = "GOLDENGATE2026";
 const SHEET_ETBMT = "DanhSachThau";
 const SHEET_YCBG = "YeuCauBaoGia";
 const SHEET_MATCHED = "ThauKhopCongVang";
+const SHEET_REJECTED = "ThauKhongKhop";
 const SHEET_CHECKED = "DaKiemTra";
 
 function jsonOut(obj) {
@@ -202,15 +203,17 @@ function doGet(e) {
   }
 
   const codeSet = new Set();
+  const rejectedTabCodes = collectExistingCodes(ss.getSheetByName(SHEET_REJECTED), 3);
   etbmt.all.forEach(c => {
     const isMatched = etbmt.matched.has(c) || matchedInHistory.has(c);
-    if (!isMatched || matchedCodes.has(c)) codeSet.add(c);
+    if (!isMatched || matchedCodes.has(c) || rejectedTabCodes.has(c)) codeSet.add(c);
   });
   ycbg.all.forEach(c => {
     const isMatched = ycbg.matched.has(c) || matchedInHistory.has(c);
-    if (!isMatched || matchedCodes.has(c)) codeSet.add(c);
+    if (!isMatched || matchedCodes.has(c) || rejectedTabCodes.has(c)) codeSet.add(c);
   });
   rejectedCodes.forEach(c => codeSet.add(c));
+  rejectedTabCodes.forEach(c => codeSet.add(c));
 
   return jsonOut({
     ok: true,
@@ -338,4 +341,103 @@ function doPost(e) {
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
   }
+}
+
+function onEdit(e) {
+  try {
+    if (!e || !e.range || !e.source) return;
+    const rng = e.range;
+    if (rng.getNumRows() > 1 || rng.getNumColumns() > 1) return;
+    const row = rng.getRow();
+    if (row < 2) return;
+
+    const sh = rng.getSheet();
+    const shName = sh.getName();
+    const col = rng.getColumn();
+    const val = String(e.value || rng.getDisplayValue() || "").trim();
+    const ss = e.source;
+    const nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "HH:mm dd/MM/yyyy");
+
+    // 1. Từ DanhSachThau / YeuCauBaoGia / ThauKhopCongVang → chọn "Chuyển sang Không khớp"
+    const isSourceTab = (
+      (shName === SHEET_MATCHED && col === 13) ||
+      ((shName === SHEET_ETBMT || shName === SHEET_YCBG) && col === 12)
+    );
+    if (isSourceTab && val === "Chuyển sang Không khớp") {
+      const numCols = (shName === SHEET_MATCHED) ? 13 : 12;
+      const rowRng = sh.getRange(row, 1, 1, numCols);
+      const disp = rowRng.getDisplayValues()[0];
+      const forms = rowRng.getFormulas()[0];
+      const code = String(disp[2] || "").trim();
+      if (!code || String(disp[0] || "").indexOf("📅") === 0) return;
+
+      const linkIdx = (shName === SHEET_MATCHED) ? 10 : 9;
+      const linkVal = forms[linkIdx] || disp[linkIdx] || "";
+
+      let targetRow;
+      if (shName === SHEET_MATCHED) {
+        targetRow = [
+          "=ROW()-1", disp[1], code, disp[3], disp[4],
+          disp[5] || "Chuyển từ ThauKhopCongVang", disp[6] || "",
+          disp[7], disp[8], disp[9], linkVal, nowStr, "Đã loại (Không khớp)"
+        ];
+      } else {
+        targetRow = [
+          "=ROW()-1", disp[1], code, disp[3] || (shName === SHEET_YCBG ? "Yêu cầu báo giá" : "E-TBMT"), disp[4],
+          "Chuyển từ " + shName, disp[8] || "",
+          disp[5], disp[6], disp[7], linkVal, nowStr, "Đã loại (Không khớp)"
+        ];
+      }
+
+      const shRej = getOrCreateTab(ss, SHEET_REJECTED, [
+        "STT", "Bệnh viện / Đơn vị", "Mã E-TBMT / YCBG", "Loại tin",
+        "Thông tin gói thầu", "Ghi chú / Lý do", "Mức độ cũ",
+        "Tỉnh / Địa điểm", "Ngày đăng", "Ngày hết hạn",
+        "Link chi tiết", "Thời điểm chuyển", "Trạng thái"
+      ]);
+      const existingRej = collectExistingCodes(shRej, 3);
+      if (!existingRej.has(code)) {
+        shRej.insertRowsAfter(1, 1);
+        const newRng = shRej.getRange(2, 1, 1, 13);
+        newRng.setValues([targetRow]);
+        newRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
+        shRej.getRange(2, 11).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+      }
+
+      // Xóa dòng khỏi tab nguồn và gom nhóm lại cho sạch STT / số lượng ngày
+      sh.deleteRow(row);
+      if (shName === SHEET_MATCHED) {
+        regroupTabByDate_(sh, 13, 8, 10, 12, "gói khớp", false);
+      } else {
+        const noun = (shName === SHEET_YCBG) ? "báo giá" : "gói thầu";
+        regroupTabByDate_(sh, 12, 6, 9, 11, noun, true);
+      }
+      return;
+    }
+
+    // 2. Từ ThauKhongKhop → chọn "Khôi phục sang Khớp" → chuyển ngược về ThauKhopCongVang
+    if (shName === SHEET_REJECTED && col === 13 && val === "Khôi phục sang Khớp") {
+      const rowRng = sh.getRange(row, 1, 1, 13);
+      const disp = rowRng.getDisplayValues()[0];
+      const forms = rowRng.getFormulas()[0];
+      const code = String(disp[2] || "").trim();
+      if (!code) return;
+
+      const shMatched = ss.getSheetByName(SHEET_MATCHED);
+      if (shMatched) {
+        const existingM = collectExistingCodes(shMatched, 3);
+        if (!existingM.has(code)) {
+          const restoreRow = [
+            "=ROW()-1", disp[1], code, disp[3], disp[4],
+            disp[5], disp[6] || "Khớp thủ công", disp[7], disp[8], disp[9],
+            forms[10] || disp[10] || "", nowStr, "Khớp"
+          ];
+          shMatched.insertRowsAfter(1, 1);
+          shMatched.getRange(2, 1, 1, 13).setValues([restoreRow]).setWrap(true);
+          regroupTabByDate_(shMatched, 13, 8, 10, 12, "gói khớp", false);
+        }
+      }
+      sh.deleteRow(row);
+    }
+  } catch (_) {}
 }
