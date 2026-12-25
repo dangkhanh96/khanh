@@ -1,0 +1,48 @@
+name: Golden Gate – Quét Thầu Y Tế Tự Động (08:00 & 14:00)
+
+on:
+  schedule:
+    # 08:00 sáng giờ Việt Nam (01:00 UTC) hàng ngày
+    - cron: '0 1 * * *'
+    # 14:00 chiều giờ Việt Nam (07:00 UTC) hàng ngày
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: 'Số ngày quét lùi (mặc định 7 ngày, luôn bỏ qua mã đã kiểm tra)'
+        required: false
+        default: '7'
+
+concurrency:
+  group: goldengate-tender-scan
+  cancel-in-progress: false
+
+jobs:
+  scan-tenders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Tải mã nguồn tiện ích Golden Gate
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cài đặt Playwright & Chromium
+        run: |
+          pip install --quiet playwright
+          playwright install chromium
+          playwright install-deps chromium
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+
+      - name: Chạy quét ngầm E-TBMT & Yêu cầu báo giá → Đồng bộ Google Sheets
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '7' }}
+          MAX_DETAILS: '30'
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" python3 -u run_scan.py

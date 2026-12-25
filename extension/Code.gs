@@ -1,0 +1,286 @@
+const SECRET_KEY = "GOLDENGATE2026";
+const SHEET_ETBMT = "DanhSachThau";
+const SHEET_YCBG = "YeuCauBaoGia";
+const SHEET_MATCHED = "ThauKhopCongVang";
+const SHEET_CHECKED = "DaKiemTra";
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function collectExistingCodes(sheet, colIndex) {
+  const set = new Set();
+  if (sheet && sheet.getLastRow() >= 2) {
+    sheet.getRange(2, colIndex, sheet.getLastRow() - 1, 1).getValues()
+      .forEach(r => {
+        const v = String(r[0] || "").trim();
+        if (v && v.indexOf("📅") !== 0 && v.indexOf("Mã ") !== 0) set.add(v);
+      });
+  }
+  return set;
+}
+
+function parsePubTsVN(str) {
+  const s = String(str || "");
+  const dm = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!dm) return 0;
+  const tm = s.match(/(\d{1,2}):(\d{2})/);
+  return Date.UTC(Number(dm[3]), Number(dm[2]) - 1, Number(dm[1]), tm ? Number(tm[1]) : 0, tm ? Number(tm[2]) : 0);
+}
+
+function extractDateKeyVN(str) {
+  const m = String(str || "").match(/(\d{2}\/\d{2}\/\d{4})/);
+  return m ? m[1] : "Khác";
+}
+
+function getOrCreateTab(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, 1, headers.length)
+      .setBackground("#0F4C81")
+      .setFontColor("#FFFFFF")
+      .setFontWeight("bold")
+      .setWrap(true);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, noun, showKhopBadge) {
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return;
+  const range = sh.getRange(2, 1, lastRow - 1, numCols);
+  const disp = range.getDisplayValues();
+  const forms = range.getFormulas();
+
+  try { sh.expandAllRowGroups(); } catch (_) {}
+  try {
+    for (let r = 2; r <= lastRow; r++) {
+      let g = sh.getRowGroup(r, 1);
+      while (g) {
+        g.remove();
+        g = sh.getRowGroup(r, 1);
+      }
+    }
+  } catch (_) {}
+  sh.showRows(2, lastRow - 1);
+  range.breakApart();
+
+  const items = [];
+  const seen = new Set();
+  for (let i = 0; i < disp.length; i++) {
+    const col1 = String(disp[i][0] || "").trim();
+    if (col1.indexOf("📅") === 0) continue;
+    const code = String(disp[i][2] || "").trim();
+    if (!code || code.indexOf("Mã ") === 0 || seen.has(code)) continue;
+    seen.add(code);
+    const out = disp[i].slice();
+    if (forms[i][linkCol0Idx]) out[linkCol0Idx] = forms[i][linkCol0Idx];
+    items.push(out);
+  }
+  if (items.length === 0) return;
+
+  items.sort((a, b) => parsePubTsVN(b[pubCol0Idx]) - parsePubTsVN(a[pubCol0Idx]));
+
+  const groupMap = {};
+  const groupOrder = [];
+  items.forEach(r => {
+    const dk = extractDateKeyVN(r[pubCol0Idx]);
+    if (!groupMap[dk]) {
+      groupMap[dk] = [];
+      groupOrder.push(dk);
+    }
+    groupMap[dk].push(r);
+  });
+
+  const finalRows = [];
+  const meta = [];
+  let curRow = 2;
+  groupOrder.forEach((dk, idx) => {
+    const list = groupMap[dk];
+    const khopCnt = list.filter(r => String(r[statusCol0Idx] || "").trim().toLowerCase() === "khớp").length;
+    const badge = (showKhopBadge && khopCnt > 0) ? (" — " + khopCnt + " Khớp") : "";
+    const hRow = curRow;
+    const hdrRow = new Array(numCols).fill("");
+    hdrRow[0] = "📅 Ngày " + dk + " (" + list.length + " " + noun + badge + ")";
+    finalRows.push(hdrRow);
+    curRow++;
+    const startR = curRow;
+    list.forEach((r, j) => {
+      const copy = r.slice();
+      copy[0] = String(j + 1);
+      finalRows.push(copy);
+      curRow++;
+    });
+    meta.push({ hRow, startR, count: list.length, isNewest: idx === 0 });
+  });
+
+  sh.getRange(2, 1, Math.max(lastRow - 1, finalRows.length), numCols).clearContent();
+  const outRng = sh.getRange(2, 1, finalRows.length, numCols);
+  outRng.setValues(finalRows);
+  outRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
+
+  sh.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+  meta.forEach(m => {
+    const hdr = sh.getRange(m.hRow, 1, 1, numCols);
+    hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontWeight("bold");
+    if (m.count > 0) {
+      sh.getRange(m.startR, 1, m.count, 1).shiftRowGroupDepth(1);
+      if (!m.isNewest) {
+        const grp = sh.getRowGroup(m.startR, 1);
+        if (grp) grp.collapse();
+      }
+    }
+  });
+}
+
+function classifySheetName(t) {
+  const code = String((t && t.code) || "").trim().toUpperCase();
+  const typ = String((t && t.type) || "").trim().toLowerCase();
+  if (code.indexOf("PL") === 0 || typ.indexOf("khlcnt") !== -1) return null;
+  if (code.indexOf("RQ") === 0 || typ.indexOf("báo giá") !== -1 || typ.indexOf("ycbg") !== -1) return SHEET_YCBG;
+  return SHEET_ETBMT;
+}
+
+function doGet(e) {
+  const secret = (e && e.parameter && e.parameter.secret) || "";
+  if (secret !== SECRET_KEY) return jsonOut({ ok: false, error: "Sai SECRET_KEY" });
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const codeSet = new Set([
+    ...collectExistingCodes(ss.getSheetByName(SHEET_ETBMT), 3),
+    ...collectExistingCodes(ss.getSheetByName(SHEET_YCBG), 3),
+    ...collectExistingCodes(ss.getSheetByName(SHEET_MATCHED), 3),
+    ...collectExistingCodes(ss.getSheetByName(SHEET_CHECKED), 1)
+  ]);
+
+  return jsonOut({
+    ok: true,
+    products: [],
+    checkedCodes: Array.from(codeSet),
+    serverTime: Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "HH:mm dd/MM/yyyy")
+  });
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    if (body.secret !== SECRET_KEY) return jsonOut({ ok: false, error: "Sai SECRET_KEY" });
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const shEtbmt = getOrCreateTab(ss, SHEET_ETBMT, [
+      "STT", "Bệnh viện / Đơn vị mời thầu", "Mã E-TBMT", "Loại tin",
+      "Thông tin gói thầu", "Tỉnh / Địa điểm", "Ngày đăng / Mở thầu",
+      "Ngày hết hạn (Đóng thầu)", "Hình thức / Phân loại", "Link chi tiết",
+      "Thời điểm cập nhật", "Trạng thái"
+    ]);
+    const shYcbg = getOrCreateTab(ss, SHEET_YCBG, [
+      "STT", "Bệnh viện / Đơn vị yêu cầu", "Mã YCBG", "Loại tin",
+      "Thông tin yêu cầu báo giá", "Tỉnh / Địa điểm", "Ngày đăng tải",
+      "Hạn nhận báo giá", "Phân loại", "Link chi tiết",
+      "Thời điểm cập nhật", "Trạng thái"
+    ]);
+    const shMatched = ss.getSheetByName(SHEET_MATCHED);
+    const shChecked = ss.getSheetByName(SHEET_CHECKED);
+    const scannedAt = body.scannedAt || Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "HH:mm dd/MM/yyyy");
+
+    const sheetMap = { [SHEET_ETBMT]: shEtbmt, [SHEET_YCBG]: shYcbg };
+    const buckets = { [SHEET_ETBMT]: [], [SHEET_YCBG]: [] };
+    const sourceNew = Array.isArray(body.newTenders) && body.newTenders.length > 0
+      ? body.newTenders
+      : (body.matchedTenders || []);
+
+    sourceNew.forEach(t => {
+      if (!t || !t.code) return;
+      const target = classifySheetName(t);
+      if (target && buckets[target]) buckets[target].push(t);
+    });
+
+    let insertedAll = 0;
+    [SHEET_ETBMT, SHEET_YCBG].forEach(tabName => {
+      const sh = sheetMap[tabName];
+      const existing = collectExistingCodes(sh, 3);
+      const items = buckets[tabName]
+        .filter(t => !existing.has(String(t.code).trim()))
+        .sort((a, b) => parsePubTsVN(b.publishDate) - parsePubTsVN(a.publishDate));
+      if (items.length > 0) {
+        sh.insertRowsAfter(1, items.length);
+        const rows = items.map(t => [
+          "=ROW()-1",
+          t.hospital || "",
+          t.code || "",
+          t.type || (tabName === SHEET_YCBG ? "Yêu cầu báo giá" : "E-TBMT"),
+          t.title || "",
+          t.location || "",
+          t.publishDate || "",
+          t.closeDate || "",
+          t.category || (tabName === SHEET_YCBG ? "Yêu cầu báo giá (YCBG)" : "Hàng hóa / Đấu thầu qua mạng"),
+          t.url ? `=HYPERLINK("${String(t.url).replace(/"/g, '""')}"; "Xem chi tiết")` : "",
+          t.updatedAt || scannedAt,
+          (String(t.status || "").toLowerCase().indexOf("khớp") !== -1 && String(t.status || "").toLowerCase().indexOf("không khớp") === -1) ? "Khớp" : "Không khớp"
+        ]);
+        const rng = sh.getRange(2, 1, rows.length, 12);
+        rng.setValues(rows);
+        rng.setWrap(true);
+        const noun = tabName === SHEET_YCBG ? "báo giá" : "gói thầu";
+        regroupTabByDate_(sh, 12, 6, 9, 11, noun, true);
+        insertedAll += items.length;
+      }
+      sh.getRange("M1").setValue("Quét gần nhất: " + scannedAt);
+    });
+
+    let insertedMatched = 0;
+    if (shMatched) {
+      const existingMatched = collectExistingCodes(shMatched, 3);
+      const newMatches = (body.matchedTenders || [])
+        .filter(t => t && t.code && classifySheetName(t) !== null && !existingMatched.has(String(t.code).trim()))
+        .sort((a, b) => parsePubTsVN(b.publishDate) - parsePubTsVN(a.publishDate));
+      if (newMatches.length > 0) {
+        shMatched.insertRowsAfter(1, newMatches.length);
+        const rows = newMatches.map(t => [
+          "=ROW()-1",
+          t.hospital || "",
+          t.code || "",
+          t.type || "",
+          t.title || "",
+          t.matchedItems || "",
+          t.matchLevel || "",
+          t.location || "",
+          t.publishDate || "",
+          t.closeDate || "",
+          t.url ? `=HYPERLINK("${String(t.url).replace(/"/g, '""')}"; "Xem chi tiết")` : "",
+          t.updatedAt || scannedAt,
+          "Khớp"
+        ]);
+        const rng = shMatched.getRange(2, 1, rows.length, 13);
+        rng.setValues(rows);
+        rng.setWrap(true);
+        regroupTabByDate_(shMatched, 13, 8, 10, 12, "gói khớp", false);
+        insertedMatched = newMatches.length;
+      }
+      shMatched.getRange("N1").setValue("Cập nhật gần nhất: " + scannedAt);
+    }
+
+    let insertedChecked = 0;
+    if (shChecked) {
+      const existingChecked = collectExistingCodes(shChecked, 1);
+      const checkedRows = (body.checkedTenders || [])
+        .filter(c => c && c.code && classifySheetName(c) !== null && !existingChecked.has(String(c.code).trim()))
+        .map(c => [c.code, c.type || "", c.hospital || "", c.title || "", c.result || "", c.reason || "", scannedAt]);
+      if (checkedRows.length > 0) {
+        shChecked.insertRowsAfter(1, checkedRows.length);
+        const rngChk = shChecked.getRange(2, 1, checkedRows.length, 7);
+        rngChk.setValues(checkedRows);
+        rngChk.setWrap(true);
+        insertedChecked = checkedRows.length;
+      }
+    }
+
+    return jsonOut({ ok: true, insertedAll, insertedMatched, insertedChecked, scannedAt });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}

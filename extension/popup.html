@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Golden Gate – Săn Thầu Y Tế</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">Golden Gate – Săn Thầu Y Tế</div>
+      <div class="subtitle">0 Token AI • Quảng Trị trở vào • Neuro &amp; Spine</div>
+    </div>
+    <span id="statusBadge" class="badge idle">Sẵn sàng</span>
+  </div>
+
+  <div class="section actions">
+    <button id="openDashboardBtn" class="btn primary full" style="margin-bottom:8px;">Mở Bảng Theo Dõi Trực Tiếp (Không cần cài thêm)</button>
+    <div class="btn-row">
+      <button id="scanNowBtn" class="btn accent">Quét mới</button>
+      <button id="scan7DaysBtn" class="btn secondary">Quét sâu 7 ngày</button>
+    </div>
+    <button id="openSheetBtn" class="btn outline full">Mở Google Sheets (ThauKhopCongVang)</button>
+  </div>
+
+  <div class="section">
+    <label class="field-label" for="webAppUrl">URL Apps Script (Tùy chọn – chỉ cần nếu muốn đẩy thêm lên Google Sheets)</label>
+    <input id="webAppUrl" type="url" placeholder="Để trống vẫn chạy bình thường trên Bảng Theo Dõi..." />
+
+    <div class="row-2">
+      <div>
+        <label class="field-label" for="secretKey">Mã bảo mật (SECRET_KEY)</label>
+        <input id="secretKey" type="text" value="GOLDENGATE2026" />
+      </div>
+      <div>
+        <label class="field-label" for="intervalMinutes">Tần suất tự quét</label>
+        <select id="intervalMinutes">
+          <option value="daily_8_14" selected>2 lần/ngày (08:00 &amp; 14:00)</option>
+          <option value="15">Mỗi 15 phút</option>
+          <option value="30">Mỗi 30 phút</option>
+          <option value="60">Mỗi 60 phút</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="checks">
+      <label class="check-item">
+        <input id="autoEnabled" type="checkbox" checked />
+        <span>Tự quét ngầm khi mở Chrome &amp; lặp định kỳ</span>
+      </label>
+      <label class="check-item">
+        <input id="businessHoursOnly" type="checkbox" />
+        <span>Chỉ chạy giờ hành chính (07:15 – 18:30, T2–T6)</span>
+      </label>
+      <label class="check-item">
+        <input id="includeGroupMatches" type="checkbox" checked />
+        <span>Giữ cả gói khớp nhóm chuyên khoa (Ngoại TK / Cột sống)</span>
+      </label>
+    </div>
+
+    <div class="btn-row">
+      <button id="saveBtn" class="btn primary">Lưu cấu hình</button>
+      <button id="testBtn" class="btn secondary">Thử kết nối Sheet</button>
+    </div>
+    <div id="testResult" class="hint"></div>
+  </div>
+
+  <div class="section">
+    <div class="log-header">
+      <span>Nhật ký quét trực tiếp</span>
+      <button id="clearLogBtn" class="link-btn">Xóa log</button>
+    </div>
+    <div id="logBox" class="log-box">Sẵn sàng! Bấm "Mở Bảng Theo Dõi Trực Tiếp" hoặc "Quét sâu 7 ngày" để chạy ngay.</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

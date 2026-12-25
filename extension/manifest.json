@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Golden Gate – Săn Thầu Y Tế Tự Động (0 Token)",
+  "version": "1.7.0",
+  "description": "Tự động quét ngầm E-TBMT & Yêu cầu báo giá trên muasamcong.mof.gov.vn từ Quảng Trị trở vào, báo ngay khi có gói khớp Golden Gate Neuro/Spine.",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "alarms",
+    "storage",
+    "tabs",
+    "scripting",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://muasamcong.mof.gov.vn/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Golden Gate – Săn Thầu Y Tế",
+    "default_icon": {
+      "128": "icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://muasamcong.mof.gov.vn/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
