@@ -128,6 +128,10 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     const hdr = sh.getRange(m.hRow, 1, 1, numCols);
     hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontWeight("bold");
     if (m.count > 0) {
+      sh.getRange(m.startR, linkCol0Idx + 1, m.count, 1)
+        .setFontColor("#1155CC")
+        .setFontLine("underline")
+        .setHorizontalAlignment("center");
       sh.getRange(m.startR, 1, m.count, 1).shiftRowGroupDepth(1);
       if (!m.isNewest) {
         const grp = sh.getRowGroup(m.startR, 1);
@@ -145,17 +149,68 @@ function classifySheetName(t) {
   return SHEET_ETBMT;
 }
 
+function collectCodesWithStatus(sheet) {
+  const all = new Set();
+  const matched = new Set();
+  if (sheet && sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 12).getDisplayValues().forEach(r => {
+      const c0 = String(r[0] || "").trim();
+      if (c0.indexOf("📅") === 0) return;
+      const code = String(r[2] || "").trim();
+      if (!code || code.indexOf("Mã ") === 0) return;
+      all.add(code);
+      const st = String(r[11] || "").trim().toLowerCase();
+      if (st.indexOf("khớp") !== -1 && st.indexOf("không khớp") === -1) {
+        matched.add(code);
+      }
+    });
+  }
+  return { all, matched };
+}
+
 function doGet(e) {
   const secret = (e && e.parameter && e.parameter.secret) || "";
   if (secret !== SECRET_KEY) return jsonOut({ ok: false, error: "Sai SECRET_KEY" });
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const codeSet = new Set([
-    ...collectExistingCodes(ss.getSheetByName(SHEET_ETBMT), 3),
-    ...collectExistingCodes(ss.getSheetByName(SHEET_YCBG), 3),
-    ...collectExistingCodes(ss.getSheetByName(SHEET_MATCHED), 3),
-    ...collectExistingCodes(ss.getSheetByName(SHEET_CHECKED), 1)
-  ]);
+  const etbmt = collectCodesWithStatus(ss.getSheetByName(SHEET_ETBMT));
+  const ycbg = collectCodesWithStatus(ss.getSheetByName(SHEET_YCBG));
+  const matchedCodes = collectExistingCodes(ss.getSheetByName(SHEET_MATCHED), 3);
+
+  // Chỉ bỏ qua mã nếu mã đó HIỆN CÒN trên các bảng chính (nếu anh xóa 1 gói khỏi DanhSachThau /
+  // YeuCauBaoGia / ThauKhopCongVang thì lượt quét sau sẽ tự quét lại và cập nhật lại gói đó).
+  const rejectedCodes = new Set();
+  const matchedInHistory = new Set();
+  const shChecked = ss.getSheetByName(SHEET_CHECKED);
+  if (shChecked && shChecked.getLastRow() >= 2) {
+    shChecked.getRange(2, 1, shChecked.getLastRow() - 1, 6).getDisplayValues().forEach(r => {
+      const code = String(r[0] || "").trim();
+      if (!code || code.indexOf("Mã ") === 0) return;
+      const res = String(r[4] || "").toLowerCase();
+      const reason = String(r[5] || "").toLowerCase();
+      if (res.indexOf("khớp") !== -1 && res.indexOf("không khớp") === -1) {
+        matchedInHistory.add(code);
+      } else if (
+        reason.indexOf("hết hạn") !== -1 ||
+        reason.indexOf("quá cũ") !== -1 ||
+        reason.indexOf("ngoài") !== -1 ||
+        reason.indexOf("không thuộc") !== -1
+      ) {
+        rejectedCodes.add(code);
+      }
+    });
+  }
+
+  const codeSet = new Set();
+  etbmt.all.forEach(c => {
+    const isMatched = etbmt.matched.has(c) || matchedInHistory.has(c);
+    if (!isMatched || matchedCodes.has(c)) codeSet.add(c);
+  });
+  ycbg.all.forEach(c => {
+    const isMatched = ycbg.matched.has(c) || matchedInHistory.has(c);
+    if (!isMatched || matchedCodes.has(c)) codeSet.add(c);
+  });
+  rejectedCodes.forEach(c => codeSet.add(c));
 
   return jsonOut({
     ok: true,
