@@ -399,12 +399,15 @@ function isExpiredCloseDate(closeDateStr) {
   const raw = String(closeDateStr || "").trim();
   // KHLCNT chỉ có ngày phê duyệt (trong quá khứ), không phải hạn đóng thầu
   if (!raw || raw.includes("KHLCNT") || raw.includes("Phê duyệt")) return false;
-  const dm = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-  if (!dm) return false;
+  // YCBG thường ghi dạng "từ ngày 23/12/2026 đến trước ngày 02/01/2027" → phải lấy ngày CUỐI CÙNG (hạn kết thúc)
+  const allDates = [...raw.matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)];
+  if (!allDates.length) return false;
+  const dm = allDates[allDates.length - 1];
   const day = Number(dm[1]);
   const month = Number(dm[2]) - 1;
   const year = Number(dm[3]);
-  const tm = raw.match(/(\d{1,2}):(\d{2})/);
+  const tail = raw.slice(dm.index);
+  const tm = tail.match(/(\d{1,2}):(\d{2})/) || (allDates.length === 1 ? raw.match(/(\d{1,2}):(\d{2})/) : null);
   const hour = tm ? Number(tm[1]) : 23;
   const minute = tm ? Number(tm[2]) : 59;
   // Convert Vietnam time (UTC+7) to epoch ms
