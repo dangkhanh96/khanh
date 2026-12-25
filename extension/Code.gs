@@ -70,15 +70,40 @@ function isKhopStatus_(statusStr) {
   return s === "khớp" || (s.indexOf("khớp") !== -1 && s.indexOf("không khớp") === -1);
 }
 
-function applyRowVisualStyle_(sh, rowIdx, numCols, linkCol0Idx, isKhop) {
+function extractLinkUrl_(richVal, formulaStr) {
+  try {
+    if (richVal && typeof richVal.getLinkUrl === "function") {
+      const u = richVal.getLinkUrl();
+      if (u) return u;
+    }
+  } catch (_) {}
+  const m = String(formulaStr || "").match(/https?:\/\/[^"\s;)]+/);
+  return m ? m[0] : "";
+}
+
+function setRichLink_(sh, rowIdx, col1Idx, url) {
+  const cell = sh.getRange(rowIdx, col1Idx);
+  if (url) {
+    const rtv = SpreadsheetApp.newRichTextValue()
+      .setText("Xem chi tiết")
+      .setLinkUrl(url)
+      .build();
+    cell.setRichTextValue(rtv);
+  }
+  cell.setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+}
+
+function applyRowVisualStyle_(sh, rowIdx, numCols, linkCol0Idx, isKhop, optLinkUrl) {
+  const linkCol1 = linkCol0Idx + 1;
+  const linkUrl = optLinkUrl || extractLinkUrl_(sh.getRange(rowIdx, linkCol1).getRichTextValue(), sh.getRange(rowIdx, linkCol1).getFormula());
   const rowRng = sh.getRange(rowIdx, 1, 1, numCols);
   if (isKhop) {
     rowRng.setBackground("#F0FDF4").setFontColor("#111111").setFontLine("none").setFontWeight("normal").setWrap(true);
   } else {
     rowRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
   }
-  // Cột "Xem chi tiết" luôn giữ màu xanh gạch chân rõ ràng để bấm xem được ở mọi trạng thái
-  sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+  // Cột "Xem chi tiết" luôn giữ Rich Text link thật màu xanh gạch chân, bấm mở được ở mọi trạng thái
+  setRichLink_(sh, rowIdx, linkCol1, linkUrl);
 }
 
 function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, noun, showKhopBadge) {
@@ -88,6 +113,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
   const range = sh.getRange(2, 1, lastRow - 1, numCols);
   const disp = range.getDisplayValues();
   const forms = range.getFormulas();
+  const richLinks = sh.getRange(2, linkCol0Idx + 1, lastRow - 1, 1).getRichTextValues();
 
   try { sh.expandAllRowGroups(); } catch (_) {}
   for (let r = 2; r <= maxScan; r++) {
@@ -115,25 +141,26 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     if (!code || code.indexOf("Mã ") === 0 || seen.has(code)) continue;
     seen.add(code);
     const out = disp[i].slice();
-    if (forms[i][linkCol0Idx]) out[linkCol0Idx] = forms[i][linkCol0Idx];
-    items.push(out);
+    const url = extractLinkUrl_(richLinks[i] && richLinks[i][0], forms[i][linkCol0Idx]);
+    out[linkCol0Idx] = url ? "Xem chi tiết" : out[linkCol0Idx];
+    items.push({ row: out, url });
   }
   if (items.length === 0) {
     sh.getRange(2, 1, lastRow - 1, numCols).clearContent().clearDataValidations();
     return;
   }
 
-  items.sort((a, b) => parsePubTsVN(b[pubCol0Idx]) - parsePubTsVN(a[pubCol0Idx]));
+  items.sort((a, b) => parsePubTsVN(b.row[pubCol0Idx]) - parsePubTsVN(a.row[pubCol0Idx]));
 
   const groupMap = {};
   const groupOrder = [];
-  items.forEach(r => {
-    const dk = extractDateKeyVN(r[pubCol0Idx]);
+  items.forEach(it => {
+    const dk = extractDateKeyVN(it.row[pubCol0Idx]);
     if (!groupMap[dk]) {
       groupMap[dk] = [];
       groupOrder.push(dk);
     }
-    groupMap[dk].push(r);
+    groupMap[dk].push(it);
   });
 
   const finalRows = [];
@@ -141,7 +168,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
   let curRow = 2;
   groupOrder.forEach((dk, idx) => {
     const list = groupMap[dk];
-    const khopCnt = list.filter(r => isKhopStatus_(r[statusCol0Idx])).length;
+    const khopCnt = list.filter(it => isKhopStatus_(it.row[statusCol0Idx])).length;
     const badge = (showKhopBadge && khopCnt > 0) ? (" — " + khopCnt + " Khớp") : "";
     const hRow = curRow;
     const hdrRow = new Array(numCols).fill("");
@@ -150,14 +177,16 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     curRow++;
     const startR = curRow;
     const khopFlags = [];
-    list.forEach((r, j) => {
-      const copy = r.slice();
+    const urls = [];
+    list.forEach((it, j) => {
+      const copy = it.row.slice();
       copy[0] = String(j + 1);
       finalRows.push(copy);
       khopFlags.push(isKhopStatus_(copy[statusCol0Idx]));
+      urls.push(it.url);
       curRow++;
     });
-    meta.push({ hRow, startR, count: list.length, isNewest: idx === 0, khopFlags });
+    meta.push({ hRow, startR, count: list.length, isNewest: idx === 0, khopFlags, urls });
   });
 
   const clearRows = Math.max(maxScan - 1, finalRows.length);
@@ -172,7 +201,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontLine("none").setFontWeight("bold");
     if (m.count > 0) {
       for (let j = 0; j < m.count; j++) {
-        applyRowVisualStyle_(sh, m.startR + j, numCols, linkCol0Idx, m.khopFlags[j]);
+        applyRowVisualStyle_(sh, m.startR + j, numCols, linkCol0Idx, m.khopFlags[j], m.urls[j]);
       }
       applyStatusDropdown_(sh, m.startR, m.count, statusCol0Idx + 1, statusOpts);
       sh.getRange(m.startR, 1, m.count, 1).shiftRowGroupDepth(1);
@@ -430,7 +459,8 @@ function onEdit(e) {
         const code = String(disp[2] || "").trim();
         if (!code) return;
 
-        const linkVal = forms[linkIdx] || disp[linkIdx] || "";
+        const linkUrl = extractLinkUrl_(sh.getRange(row, linkIdx + 1).getRichTextValue(), forms[linkIdx]);
+        const linkVal = linkUrl ? "Xem chi tiết" : (disp[linkIdx] || "");
         let targetRow;
         if (shName === SHEET_MATCHED) {
           targetRow = [
@@ -458,7 +488,7 @@ function onEdit(e) {
           const newRng = shDel.getRange(2, 1, 1, 13);
           newRng.setValues([targetRow]);
           newRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
-          shDel.getRange(2, 11).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+          setRichLink_(shDel, 2, 11, linkUrl);
           applyStatusDropdown_(shDel, 2, 1, 13, getStatusOptionsForTab_(SHEET_DELETED));
         }
 
@@ -480,6 +510,7 @@ function onEdit(e) {
       const forms = rowRng.getFormulas()[0];
       const code = String(disp[2] || "").trim();
       if (!code) return;
+      const linkUrl = extractLinkUrl_(sh.getRange(row, 11).getRichTextValue(), forms[10]);
 
       const shMatched = ss.getSheetByName(SHEET_MATCHED);
       if (shMatched) {
@@ -488,10 +519,11 @@ function onEdit(e) {
           const restoreRow = [
             "=ROW()-1", disp[1], code, disp[3], disp[4],
             disp[5], disp[6] || "Khớp thủ công", disp[7], disp[8], disp[9],
-            forms[10] || disp[10] || "", nowStr, "Khớp"
+            linkUrl ? "Xem chi tiết" : (disp[10] || ""), nowStr, "Khớp"
           ];
           shMatched.insertRowsAfter(1, 1);
           shMatched.getRange(2, 1, 1, 13).setValues([restoreRow]).setWrap(true);
+          setRichLink_(shMatched, 2, 11, linkUrl);
           regroupTabByDate_(shMatched, 13, 8, 10, 12, "gói khớp", false);
         }
       }
