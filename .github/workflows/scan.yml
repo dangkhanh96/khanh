@@ -1,11 +1,9 @@
-name: Golden Gate – Quét Thầu Y Tế Tự Động (08:00 & 14:00)
+name: Golden Gate – Quét Thầu Y Tế Tự Động (Mỗi 1 giờ)
 
 on:
   schedule:
-    # 08:00 sáng giờ Việt Nam (01:00 UTC) hàng ngày
-    - cron: '0 1 * * *'
-    # 14:00 chiều giờ Việt Nam (07:00 UTC) hàng ngày
-    - cron: '0 7 * * *'
+    # Tự động quét mỗi 1 tiếng 1 lần (24/7, miễn phí hoàn toàn trên public repo)
+    - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       lookback_days:
