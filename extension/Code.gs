@@ -50,24 +50,44 @@ function getOrCreateTab(ss, name, headers) {
   return sh;
 }
 
+function applyStatusDropdown_(sh, startRow, numRows, col1Idx, options) {
+  if (!sh || numRows <= 0) return;
+  const rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(options, true)
+    .setAllowInvalid(true)
+    .build();
+  sh.getRange(startRow, col1Idx, numRows, 1).setDataValidation(rule);
+}
+
+function getStatusOptionsForTab_(tabName) {
+  if (tabName === SHEET_MATCHED) return ["Khớp", "Chuyển sang Không khớp"];
+  if (tabName === SHEET_REJECTED) return ["Đã loại (Không khớp)", "Khôi phục sang Khớp"];
+  return ["Khớp", "Không khớp", "Chuyển sang Không khớp"];
+}
+
 function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, noun, showKhopBadge) {
   const lastRow = sh.getLastRow();
   if (lastRow < 2) return;
+  const maxScan = Math.min(sh.getMaxRows(), lastRow + 15);
   const range = sh.getRange(2, 1, lastRow - 1, numCols);
   const disp = range.getDisplayValues();
   const forms = range.getFormulas();
 
   try { sh.expandAllRowGroups(); } catch (_) {}
-  for (let r = 2; r <= lastRow; r++) {
+  for (let r = 2; r <= maxScan; r++) {
     try {
-      let g = sh.getRowGroup(r, 1);
-      while (g) {
-        g.remove();
-        g = sh.getRowGroup(r, 1);
+      let depth = sh.getRowGroupDepth(r);
+      let guard = 0;
+      while (depth > 0 && guard < 8) {
+        const g = sh.getRowGroup(r, depth);
+        if (g) g.remove();
+        else break;
+        depth = sh.getRowGroupDepth(r);
+        guard++;
       }
     } catch (_) {}
   }
-  sh.showRows(2, lastRow - 1);
+  sh.showRows(2, maxScan - 1);
   range.breakApart();
 
   const items = [];
@@ -82,7 +102,10 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     if (forms[i][linkCol0Idx]) out[linkCol0Idx] = forms[i][linkCol0Idx];
     items.push(out);
   }
-  if (items.length === 0) return;
+  if (items.length === 0) {
+    sh.getRange(2, 1, lastRow - 1, numCols).clearContent().clearDataValidations();
+    return;
+  }
 
   items.sort((a, b) => parsePubTsVN(b[pubCol0Idx]) - parsePubTsVN(a[pubCol0Idx]));
 
@@ -119,11 +142,13 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     meta.push({ hRow, startR, count: list.length, isNewest: idx === 0 });
   });
 
-  sh.getRange(2, 1, Math.max(lastRow - 1, finalRows.length), numCols).clearContent();
+  const clearRows = Math.max(maxScan - 1, finalRows.length);
+  sh.getRange(2, 1, clearRows, numCols).clearContent().clearDataValidations();
   const outRng = sh.getRange(2, 1, finalRows.length, numCols);
   outRng.setValues(finalRows);
   outRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
 
+  const statusOpts = getStatusOptionsForTab_(sh.getName());
   sh.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   meta.forEach(m => {
     const hdr = sh.getRange(m.hRow, 1, 1, numCols);
@@ -133,6 +158,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
         .setFontColor("#1155CC")
         .setFontLine("underline")
         .setHorizontalAlignment("center");
+      applyStatusDropdown_(sh, m.startR, m.count, statusCol0Idx + 1, statusOpts);
       sh.getRange(m.startR, 1, m.count, 1).shiftRowGroupDepth(1);
       if (!m.isNewest) {
         const grp = sh.getRowGroup(m.startR, 1);
@@ -402,6 +428,7 @@ function onEdit(e) {
         newRng.setValues([targetRow]);
         newRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
         shRej.getRange(2, 11).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+        applyStatusDropdown_(shRej, 2, 1, 13, getStatusOptionsForTab_(SHEET_REJECTED));
       }
 
       // Xóa dòng khỏi tab nguồn và gom nhóm lại cho sạch STT / số lượng ngày
