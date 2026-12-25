@@ -2,7 +2,7 @@ const SECRET_KEY = "GOLDENGATE2026";
 const SHEET_ETBMT = "DanhSachThau";
 const SHEET_YCBG = "YeuCauBaoGia";
 const SHEET_MATCHED = "ThauKhopCongVang";
-const SHEET_REJECTED = "ThauKhongKhop";
+const SHEET_DELETED = "DanhSachDaXoa";
 const SHEET_CHECKED = "DaKiemTra";
 
 function jsonOut(obj) {
@@ -60,9 +60,25 @@ function applyStatusDropdown_(sh, startRow, numRows, col1Idx, options) {
 }
 
 function getStatusOptionsForTab_(tabName) {
-  if (tabName === SHEET_MATCHED) return ["Khớp", "Chuyển sang Không khớp"];
-  if (tabName === SHEET_REJECTED) return ["Đã loại (Không khớp)", "Khôi phục sang Khớp"];
-  return ["Khớp", "Không khớp", "Chuyển sang Không khớp"];
+  if (tabName === SHEET_MATCHED) return ["Khớp", "Không khớp", "Xóa (Chuyển sang DanhSachDaXoa)"];
+  if (tabName === SHEET_DELETED) return ["Đã xóa", "Khôi phục sang Khớp"];
+  return ["Khớp", "Không khớp", "Xóa (Chuyển sang DanhSachDaXoa)"];
+}
+
+function isKhopStatus_(statusStr) {
+  const s = String(statusStr || "").trim().toLowerCase();
+  return s === "khớp" || (s.indexOf("khớp") !== -1 && s.indexOf("không khớp") === -1);
+}
+
+function applyRowVisualStyle_(sh, rowIdx, numCols, linkCol0Idx, isKhop) {
+  const rowRng = sh.getRange(rowIdx, 1, 1, numCols);
+  if (isKhop) {
+    rowRng.setBackground("#F0FDF4").setFontColor("#111111").setFontLine("none").setFontWeight("normal").setWrap(true);
+    sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
+  } else {
+    rowRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
+    sh.getRange(rowIdx, linkCol0Idx + 1).setFontColor("#5C85B8").setFontLine("line-through").setHorizontalAlignment("center");
+  }
 }
 
 function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, noun, showKhopBadge) {
@@ -125,7 +141,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
   let curRow = 2;
   groupOrder.forEach((dk, idx) => {
     const list = groupMap[dk];
-    const khopCnt = list.filter(r => String(r[statusCol0Idx] || "").trim().toLowerCase() === "khớp").length;
+    const khopCnt = list.filter(r => isKhopStatus_(r[statusCol0Idx])).length;
     const badge = (showKhopBadge && khopCnt > 0) ? (" — " + khopCnt + " Khớp") : "";
     const hRow = curRow;
     const hdrRow = new Array(numCols).fill("");
@@ -133,31 +149,31 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
     finalRows.push(hdrRow);
     curRow++;
     const startR = curRow;
+    const khopFlags = [];
     list.forEach((r, j) => {
       const copy = r.slice();
       copy[0] = String(j + 1);
       finalRows.push(copy);
+      khopFlags.push(isKhopStatus_(copy[statusCol0Idx]));
       curRow++;
     });
-    meta.push({ hRow, startR, count: list.length, isNewest: idx === 0 });
+    meta.push({ hRow, startR, count: list.length, isNewest: idx === 0, khopFlags });
   });
 
   const clearRows = Math.max(maxScan - 1, finalRows.length);
   sh.getRange(2, 1, clearRows, numCols).clearContent().clearDataValidations();
   const outRng = sh.getRange(2, 1, finalRows.length, numCols);
   outRng.setValues(finalRows);
-  outRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
 
   const statusOpts = getStatusOptionsForTab_(sh.getName());
   sh.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   meta.forEach(m => {
     const hdr = sh.getRange(m.hRow, 1, 1, numCols);
-    hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontWeight("bold");
+    hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontLine("none").setFontWeight("bold");
     if (m.count > 0) {
-      sh.getRange(m.startR, linkCol0Idx + 1, m.count, 1)
-        .setFontColor("#1155CC")
-        .setFontLine("underline")
-        .setHorizontalAlignment("center");
+      for (let j = 0; j < m.count; j++) {
+        applyRowVisualStyle_(sh, m.startR + j, numCols, linkCol0Idx, m.khopFlags[j]);
+      }
       applyStatusDropdown_(sh, m.startR, m.count, statusCol0Idx + 1, statusOpts);
       sh.getRange(m.startR, 1, m.count, 1).shiftRowGroupDepth(1);
       if (!m.isNewest) {
@@ -229,17 +245,17 @@ function doGet(e) {
   }
 
   const codeSet = new Set();
-  const rejectedTabCodes = collectExistingCodes(ss.getSheetByName(SHEET_REJECTED), 3);
+  const deletedTabCodes = collectExistingCodes(ss.getSheetByName(SHEET_DELETED), 3);
   etbmt.all.forEach(c => {
     const isMatched = etbmt.matched.has(c) || matchedInHistory.has(c);
-    if (!isMatched || matchedCodes.has(c) || rejectedTabCodes.has(c)) codeSet.add(c);
+    if (!isMatched || matchedCodes.has(c) || deletedTabCodes.has(c)) codeSet.add(c);
   });
   ycbg.all.forEach(c => {
     const isMatched = ycbg.matched.has(c) || matchedInHistory.has(c);
-    if (!isMatched || matchedCodes.has(c) || rejectedTabCodes.has(c)) codeSet.add(c);
+    if (!isMatched || matchedCodes.has(c) || deletedTabCodes.has(c)) codeSet.add(c);
   });
   rejectedCodes.forEach(c => codeSet.add(c));
-  rejectedTabCodes.forEach(c => codeSet.add(c));
+  deletedTabCodes.forEach(c => codeSet.add(c));
 
   return jsonOut({
     ok: true,
@@ -384,66 +400,80 @@ function onEdit(e) {
     const ss = e.source;
     const nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "HH:mm dd/MM/yyyy");
 
-    // 1. Từ DanhSachThau / YeuCauBaoGia / ThauKhopCongVang → chọn "Chuyển sang Không khớp"
     const isSourceTab = (
       (shName === SHEET_MATCHED && col === 13) ||
       ((shName === SHEET_ETBMT || shName === SHEET_YCBG) && col === 12)
     );
-    if (isSourceTab && val === "Chuyển sang Không khớp") {
+    if (isSourceTab) {
       const numCols = (shName === SHEET_MATCHED) ? 13 : 12;
-      const rowRng = sh.getRange(row, 1, 1, numCols);
-      const disp = rowRng.getDisplayValues()[0];
-      const forms = rowRng.getFormulas()[0];
-      const code = String(disp[2] || "").trim();
-      if (!code || String(disp[0] || "").indexOf("📅") === 0) return;
-
       const linkIdx = (shName === SHEET_MATCHED) ? 10 : 9;
-      const linkVal = forms[linkIdx] || disp[linkIdx] || "";
+      const c0 = String(sh.getRange(row, 1).getDisplayValue() || "").trim();
+      if (c0.indexOf("📅") === 0) return;
 
-      let targetRow;
-      if (shName === SHEET_MATCHED) {
-        targetRow = [
-          "=ROW()-1", disp[1], code, disp[3], disp[4],
-          disp[5] || "Chuyển từ ThauKhopCongVang", disp[6] || "",
-          disp[7], disp[8], disp[9], linkVal, nowStr, "Đã loại (Không khớp)"
-        ];
-      } else {
-        targetRow = [
-          "=ROW()-1", disp[1], code, disp[3] || (shName === SHEET_YCBG ? "Yêu cầu báo giá" : "E-TBMT"), disp[4],
-          "Chuyển từ " + shName, disp[8] || "",
-          disp[5], disp[6], disp[7], linkVal, nowStr, "Đã loại (Không khớp)"
-        ];
+      // 1A. Chọn "Không khớp" → gạch ngang dài cả dòng tại chỗ (không xóa, giữ lại theo ngày)
+      if (val === "Không khớp") {
+        applyRowVisualStyle_(sh, row, numCols, linkIdx, false);
+        return;
+      }
+      // 1B. Chọn "Khớp" → bỏ gạch ngang, tô nổi bật màu xanh nhạt tại chỗ
+      if (val === "Khớp") {
+        applyRowVisualStyle_(sh, row, numCols, linkIdx, true);
+        return;
       }
 
-      const shRej = getOrCreateTab(ss, SHEET_REJECTED, [
-        "STT", "Bệnh viện / Đơn vị", "Mã E-TBMT / YCBG", "Loại tin",
-        "Thông tin gói thầu", "Ghi chú / Lý do", "Mức độ cũ",
-        "Tỉnh / Địa điểm", "Ngày đăng", "Ngày hết hạn",
-        "Link chi tiết", "Thời điểm chuyển", "Trạng thái"
-      ]);
-      const existingRej = collectExistingCodes(shRej, 3);
-      if (!existingRej.has(code)) {
-        shRej.insertRowsAfter(1, 1);
-        const newRng = shRej.getRange(2, 1, 1, 13);
-        newRng.setValues([targetRow]);
-        newRng.setBackground("#FFFFFF").setFontColor("#111111").setFontWeight("normal").setWrap(true);
-        shRej.getRange(2, 11).setFontColor("#1155CC").setFontLine("underline").setHorizontalAlignment("center");
-        applyStatusDropdown_(shRej, 2, 1, 13, getStatusOptionsForTab_(SHEET_REJECTED));
-      }
+      // 1C. Chọn "Xóa (Chuyển sang DanhSachDaXoa)" → chuyển sang tab 5 DanhSachDaXoa
+      if (val.indexOf("Xóa") === 0 || val === "Chuyển sang Không khớp") {
+        const rowRng = sh.getRange(row, 1, 1, numCols);
+        const disp = rowRng.getDisplayValues()[0];
+        const forms = rowRng.getFormulas()[0];
+        const code = String(disp[2] || "").trim();
+        if (!code) return;
 
-      // Xóa dòng khỏi tab nguồn và gom nhóm lại cho sạch STT / số lượng ngày
-      sh.deleteRow(row);
-      if (shName === SHEET_MATCHED) {
-        regroupTabByDate_(sh, 13, 8, 10, 12, "gói khớp", false);
-      } else {
-        const noun = (shName === SHEET_YCBG) ? "báo giá" : "gói thầu";
-        regroupTabByDate_(sh, 12, 6, 9, 11, noun, true);
+        const linkVal = forms[linkIdx] || disp[linkIdx] || "";
+        let targetRow;
+        if (shName === SHEET_MATCHED) {
+          targetRow = [
+            "=ROW()-1", disp[1], code, disp[3], disp[4],
+            disp[5] || "Xóa từ ThauKhopCongVang", disp[6] || "",
+            disp[7], disp[8], disp[9], linkVal, nowStr, "Đã xóa"
+          ];
+        } else {
+          targetRow = [
+            "=ROW()-1", disp[1], code, disp[3] || (shName === SHEET_YCBG ? "Yêu cầu báo giá" : "E-TBMT"), disp[4],
+            "Xóa từ " + shName, disp[8] || "",
+            disp[5], disp[6], disp[7], linkVal, nowStr, "Đã xóa"
+          ];
+        }
+
+        const shDel = getOrCreateTab(ss, SHEET_DELETED, [
+          "STT", "Bệnh viện / Đơn vị", "Mã E-TBMT / YCBG", "Loại tin",
+          "Thông tin gói thầu", "Ghi chú / Lý do", "Mức độ cũ",
+          "Tỉnh / Địa điểm", "Ngày đăng", "Ngày hết hạn",
+          "Link chi tiết", "Thời điểm xóa", "Trạng thái"
+        ]);
+        const existingDel = collectExistingCodes(shDel, 3);
+        if (!existingDel.has(code)) {
+          shDel.insertRowsAfter(1, 1);
+          const newRng = shDel.getRange(2, 1, 1, 13);
+          newRng.setValues([targetRow]);
+          newRng.setBackground("#FFFFFF").setFontColor("#777777").setFontLine("line-through").setFontWeight("normal").setWrap(true);
+          shDel.getRange(2, 11).setFontColor("#5C85B8").setFontLine("line-through").setHorizontalAlignment("center");
+          applyStatusDropdown_(shDel, 2, 1, 13, getStatusOptionsForTab_(SHEET_DELETED));
+        }
+
+        sh.deleteRow(row);
+        if (shName === SHEET_MATCHED) {
+          regroupTabByDate_(sh, 13, 8, 10, 12, "gói khớp", false);
+        } else {
+          const noun = (shName === SHEET_YCBG) ? "báo giá" : "gói thầu";
+          regroupTabByDate_(sh, 12, 6, 9, 11, noun, true);
+        }
+        return;
       }
-      return;
     }
 
-    // 2. Từ ThauKhongKhop → chọn "Khôi phục sang Khớp" → chuyển ngược về ThauKhopCongVang
-    if (shName === SHEET_REJECTED && col === 13 && val === "Khôi phục sang Khớp") {
+    // 2. Từ DanhSachDaXoa → chọn "Khôi phục sang Khớp" → chuyển ngược về ThauKhopCongVang
+    if (shName === SHEET_DELETED && col === 13 && val === "Khôi phục sang Khớp") {
       const rowRng = sh.getRange(row, 1, 1, 13);
       const disp = rowRng.getDisplayValues()[0];
       const forms = rowRng.getFormulas()[0];

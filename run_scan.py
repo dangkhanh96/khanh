@@ -86,7 +86,7 @@ def main():
 
             start_t = time.time()
             last_log_count = 0
-            while time.time() - start_t < 600:
+            while time.time() - start_t < 1200:
                 time.sleep(3)
                 snap = sw.evaluate(
                     """async () => {

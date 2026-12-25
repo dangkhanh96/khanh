@@ -10,6 +10,10 @@ on:
         description: 'Số ngày quét lùi (mặc định 7 ngày, luôn bỏ qua mã đã kiểm tra)'
         required: false
         default: '7'
+      max_details:
+        description: 'Số gói mở soi tối đa mỗi lượt (mặc định 30, quét từ đầu tháng dùng 120)'
+        required: false
+        default: '30'
 
 concurrency:
   group: goldengate-tender-scan
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   scan-tenders:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Tải mã nguồn tiện ích Golden Gate
@@ -41,6 +45,6 @@ jobs:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '7' }}
-          MAX_DETAILS: '30'
+          MAX_DETAILS: ${{ github.event.inputs.max_details || '30' }}
         run: |
           xvfb-run -a -s "-screen 0 1440x900x24" python3 -u run_scan.py
