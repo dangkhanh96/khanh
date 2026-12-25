@@ -410,13 +410,14 @@ function onEdit(e) {
       const c0 = String(sh.getRange(row, 1).getDisplayValue() || "").trim();
       if (c0.indexOf("📅") === 0) return;
 
+      const low = val.toLowerCase();
       // 1A. Chọn "Không khớp" → gạch ngang dài cả dòng tại chỗ (không xóa, giữ lại theo ngày)
-      if (val === "Không khớp") {
+      if (low === "không khớp") {
         applyRowVisualStyle_(sh, row, numCols, linkIdx, false);
         return;
       }
       // 1B. Chọn "Khớp" → bỏ gạch ngang, tô nổi bật màu xanh nhạt tại chỗ
-      if (val === "Khớp") {
+      if (low === "khớp") {
         applyRowVisualStyle_(sh, row, numCols, linkIdx, true);
         return;
       }
