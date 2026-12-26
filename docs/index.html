@@ -85,7 +85,10 @@
         <button id="btnTheme" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">
           Giao diện tối
         </button>
-        <a id="sheetLink" href="https://docs.google.com/spreadsheets/d/10OF0ZAdc8Sn_qq8lxtBenq6MXzZgfdsScZ3xiVzbTRk/edit" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition inline-flex items-center gap-1">
+        <button id="btnAdmin" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--muted)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">
+          🔒 Chỉ xem
+        </button>
+        <a id="sheetLink" href="https://docs.google.com/spreadsheets/d/10OF0ZAdc8Sn_qq8lxtBenq6MXzZgfdsScZ3xiVzbTRk/edit" target="_blank" rel="noopener noreferrer" class="hidden px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition inline-flex items-center gap-1">
           Google Sheet <span>↗</span>
         </a>
       </div>
@@ -243,7 +246,27 @@
     </div>
   </div>
 
+  <!-- Admin Unlock Modal -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(0,0,0,0.55);">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-[var(--fg)]">Mở khóa quyền Quản trị</h3>
+        <button id="btnCloseAdmin" type="button" class="text-xs text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer">Đóng ✕</button>
+      </div>
+      <p class="text-xs text-[var(--muted)]">Trang web đang ở chế độ <b>Chỉ xem</b>. Chỉ chủ sở hữu nhập đúng mật khẩu mới mở được quyền chỉnh sửa và mở Google Sheet.</p>
+      <div class="space-y-2">
+        <input id="adminPinInput" type="password" placeholder="Nhập mật khẩu quản trị..." class="w-full px-3.5 py-2 rounded-xl text-sm bg-[var(--bg)] text-[var(--fg)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]" />
+        <div id="adminError" class="hidden text-xs text-red-500 font-medium">Mật khẩu không đúng.</div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelAdmin" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] cursor-pointer">Hủy</button>
+        <button id="btnSubmitAdmin" type="button" class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] cursor-pointer">Mở khóa</button>
+      </div>
+    </div>
+  </div>
+
   <script>
+    const ADMIN_HASH = "1ae6d6f4c23bd1be601a4ebf7707fd868418fbb46bf45a4d336a7ab71a4c2e7b";
     let PORTAL_DATA = { updated: "", sheet: "", pfx: "", products: [], matched: [], etbmt: [], ycbg: [] };
     let matchByCode = {};
 
@@ -254,9 +277,29 @@
       onlyKhop: false,
       onlyUrgent: false,
       showInsights: true,
+      isAdmin: localStorage.getItem("gg_portal_admin") === ADMIN_HASH,
       collapsedDates: {},
       localOverrides: JSON.parse(localStorage.getItem("gg_portal_overrides") || "{}"),
     };
+
+    async function sha256Hex(str) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function updateAdminUI() {
+      const btn = document.getElementById("btnAdmin");
+      const sheetLink = document.getElementById("sheetLink");
+      if (state.isAdmin) {
+        btn.textContent = "🔓 Quản trị (Khóa lại)";
+        btn.className = "px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--success)] text-white hover:opacity-90 transition cursor-pointer";
+        sheetLink.classList.remove("hidden");
+      } else {
+        btn.textContent = "🔒 Chỉ xem";
+        btn.className = "px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--muted)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer";
+        sheetLink.classList.add("hidden");
+      }
+    }
 
     function applyTheme(isDark) {
       document.documentElement.classList.toggle("dark", isDark);
@@ -342,6 +385,45 @@
 
     function bindEvents() {
       applyTheme(localStorage.getItem("gg_portal_theme") === "dark");
+      updateAdminUI();
+
+      const adminModal = document.getElementById("adminModal");
+      const adminInput = document.getElementById("adminPinInput");
+      const adminErr = document.getElementById("adminError");
+      const closeAdmin = () => {
+        adminModal.classList.add("hidden");
+        adminInput.value = "";
+        adminErr.classList.add("hidden");
+      };
+      const tryUnlock = async () => {
+        const h = await sha256Hex(adminInput.value.trim());
+        if (h === ADMIN_HASH) {
+          state.isAdmin = true;
+          localStorage.setItem("gg_portal_admin", ADMIN_HASH);
+          updateAdminUI();
+          closeAdmin();
+          renderAll();
+        } else {
+          adminErr.classList.remove("hidden");
+        }
+      };
+
+      document.getElementById("btnAdmin").addEventListener("click", () => {
+        if (state.isAdmin) {
+          state.isAdmin = false;
+          localStorage.removeItem("gg_portal_admin");
+          updateAdminUI();
+          renderAll();
+        } else {
+          adminModal.classList.remove("hidden");
+          setTimeout(() => adminInput.focus(), 50);
+        }
+      });
+      document.getElementById("btnCloseAdmin").addEventListener("click", closeAdmin);
+      document.getElementById("btnCancelAdmin").addEventListener("click", closeAdmin);
+      document.getElementById("btnSubmitAdmin").addEventListener("click", tryUnlock);
+      adminInput.addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
+      adminModal.addEventListener("click", e => { if (e.target.id === "adminModal") closeAdmin(); });
 
       document.getElementById("btnTheme").addEventListener("click", () => {
         applyTheme(!document.documentElement.classList.contains("dark"));
@@ -656,9 +738,13 @@
                         <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--fg)]">${esc(it.p)}</span>
                         ${deadlineBadge}
                       </div>
-                      <button type="button" onclick="onToggleStatus('${esc(it.c)}', ${isKhop ? 1 : 0})" title="Bấm để chuyển Khớp / Gạch ngang Không khớp" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border transition cursor-pointer ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
-                        ${isKhop ? "✓ Khớp" : "✕ Không khớp"}
-                      </button>
+                      ${state.isAdmin ? `
+                        <button type="button" onclick="onToggleStatus('${esc(it.c)}', ${isKhop ? 1 : 0})" title="Bấm để chuyển Khớp / Gạch ngang Không khớp" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border transition cursor-pointer ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
+                          ${isKhop ? "✓ Khớp" : "✕ Không khớp"}
+                        </button>` : `
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
+                          ${isKhop ? "✓ Khớp" : "Không khớp"}
+                        </span>`}
                     </div>
 
                     <div>
