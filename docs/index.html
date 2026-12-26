@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Golden Gate — Cổng Theo Dõi Đấu Thầu Y Tế</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --fg: #0f172a;
+      --muted: #64748b;
+      --secondary: #eef3f9;
+      --primary: #0f4c81;
+      --primary-fg: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --chart-1: #0284c7;
+      --chart-2: #7c3aed;
+      --link: #1d4ed8;
+    }
+    html.dark {
+      --bg: #0b1220;
+      --card: #111b2e;
+      --border: #1e2d47;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --secondary: #18253d;
+      --primary: #38bdf8;
+      --primary-fg: #0b1220;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --link: #60a5fa;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .struck-card .tender-title,
+    .struck-card .tender-hospital {
+      text-decoration: line-through;
+      opacity: 0.58;
+    }
+  </style>
+</head>
+<body class="antialiased m-0 p-0 min-h-screen">
+  <div class="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
+      <div class="flex items-start gap-3 min-w-0">
+        <div class="w-11 h-11 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center shrink-0 font-bold text-base shadow-sm">
+          GG
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-xl font-bold tracking-tight text-[var(--fg)]">Golden Gate — Đấu Thầu Y Tế</h1>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)]">
+              <span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+              16 tỉnh Quảng Trị trở vào
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted)] mt-1">
+            Tự động quét mỗi giờ (07:00–18:00) · Cập nhật: <span id="lastUpdated" class="font-semibold text-[var(--fg)]">Đang tải...</span>
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button id="btnReload" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">
+          ↻ Làm mới
+        </button>
+        <button id="btnTheme" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">
+          Giao diện tối
+        </button>
+        <a id="sheetLink" href="https://docs.google.com/spreadsheets/d/10OF0ZAdc8Sn_qq8lxtBenq6MXzZgfdsScZ3xiVzbTRk/edit" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition inline-flex items-center gap-1">
+          Google Sheet <span>↗</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Visual Summary Tiles -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <button type="button" data-jump="matched" class="kpi-btn text-left bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:border-[var(--primary)] transition cursor-pointer shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-[var(--muted)]">Gói Khớp Golden Gate</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
+        </div>
+        <div id="kpiMatched" class="text-2xl sm:text-3xl font-bold mt-1.5 text-[var(--fg)] tabular-nums">--</div>
+        <div class="text-xs text-[var(--muted)] mt-1">Ưu tiên dự thầu & báo giá</div>
+      </button>
+
+      <button type="button" data-jump="etbmt" class="kpi-btn text-left bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:border-[var(--primary)] transition cursor-pointer shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-[var(--muted)]">Hồ sơ E-TBMT</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--chart-1)]"></span>
+        </div>
+        <div id="kpiEtbmt" class="text-2xl sm:text-3xl font-bold mt-1.5 text-[var(--fg)] tabular-nums">--</div>
+        <div id="kpiEtbmtSub" class="text-xs text-[var(--muted)] mt-1">Đấu thầu qua mạng</div>
+      </button>
+
+      <button type="button" data-jump="ycbg" class="kpi-btn text-left bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:border-[var(--primary)] transition cursor-pointer shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-[var(--muted)]">Yêu cầu Báo giá</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--chart-2)]"></span>
+        </div>
+        <div id="kpiYcbg" class="text-2xl sm:text-3xl font-bold mt-1.5 text-[var(--fg)] tabular-nums">--</div>
+        <div id="kpiYcbgSub" class="text-xs text-[var(--muted)] mt-1">Mời chào giá bệnh viện</div>
+      </button>
+
+      <button type="button" data-jump="urgent" class="kpi-btn text-left bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:border-[var(--warning)] transition cursor-pointer shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-[var(--muted)]">Sắp đóng thầu (≤ 5 ngày)</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>
+        </div>
+        <div id="kpiUrgent" class="text-2xl sm:text-3xl font-bold mt-1.5 text-[var(--fg)] tabular-nums">--</div>
+        <div class="text-xs text-[var(--muted)] mt-1">Cần kiểm tra sớm</div>
+      </button>
+    </section>
+
+    <!-- Visual Charts Panel -->
+    <section id="insightsPanel" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-sm">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-[var(--fg)]">Phân bổ theo Tỉnh / Thành phố</h2>
+          <span class="text-xs text-[var(--muted)]">Bấm vào tỉnh để lọc</span>
+        </div>
+        <div id="provinceBars" class="space-y-2.5"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-sm">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-[var(--fg)]">Hoạt động đăng thầu theo ngày</h2>
+          <div class="flex items-center gap-3 text-xs text-[var(--muted)]">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[var(--success)]"></span>Khớp</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[var(--border)]"></span>Khác</span>
+          </div>
+        </div>
+        <div id="dailyBars" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs & Filter Bar -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 sm:p-4 space-y-3 shadow-sm">
+      <div class="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button data-tab="matched" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
+            Gói Khớp (<span id="cntMatched">0</span>)
+          </button>
+          <button data-tab="etbmt" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
+            Danh sách Thầu (<span id="cntEtbmt">0</span>)
+          </button>
+          <button data-tab="ycbg" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
+            Yêu cầu Báo giá (<span id="cntYcbg">0</span>)
+          </button>
+          <button data-tab="products" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
+            Danh mục 14 SP
+          </button>
+        </div>
+        <button id="btnToggleInsights" type="button" class="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:bg-[var(--secondary)] cursor-pointer shrink-0">
+          Ẩn biểu đồ
+        </button>
+      </div>
+
+      <div id="filterControls" class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div class="relative flex-1 min-w-0">
+          <input id="searchInput" type="text" placeholder="Tìm bệnh viện, tên gói thầu, mã gói hoặc vật tư khớp..." class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm bg-[var(--bg)] text-[var(--fg)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]" />
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="provinceSelect" class="px-3 py-2 rounded-xl text-xs bg-[var(--bg)] text-[var(--fg)] border border-[var(--border)] focus:outline-none focus:border-[var(--primary)]">
+            <option value="">Tất cả tỉnh (16 tỉnh)</option>
+          </select>
+          <button id="btnOnlyKhop" type="button" class="px-3 py-2 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] transition cursor-pointer">
+            Chỉ xem Khớp
+          </button>
+          <button id="btnOnlyUrgent" type="button" class="px-3 py-2 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] transition cursor-pointer">
+            Gấp ≤ 5 ngày
+          </button>
+          <button id="btnResetFilters" type="button" class="hidden px-3 py-2 rounded-xl text-xs font-medium text-[var(--link)] hover:underline cursor-pointer">
+            Xóa lọc
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Card Feed -->
+    <main id="feedContainer" class="space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-10 text-center text-sm text-[var(--muted)]">
+        Đang tải dữ liệu đấu thầu mới nhất...
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Detail Modal -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" style="background: rgba(0,0,0,0.55);">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-t-2xl sm:rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div id="modalBadges" class="flex flex-wrap items-center gap-1.5"></div>
+          <h3 id="modalHospital" class="text-base font-bold text-[var(--fg)]"></h3>
+        </div>
+        <button id="btnCloseModal" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] cursor-pointer">
+          Đóng ✕
+        </button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm">
+        <div>
+          <div class="text-xs font-medium text-[var(--muted)] mb-1">Tên gói thầu / Yêu cầu báo giá</div>
+          <p id="modalTitle" class="text-[var(--fg)] leading-relaxed"></p>
+        </div>
+        <div id="modalMatchBox" class="hidden bg-[var(--bg)] border border-[var(--border)] rounded-xl p-3.5 space-y-2">
+          <div class="text-xs font-semibold text-[var(--success)]">Vật tư Golden Gate khớp trong hồ sơ</div>
+          <div id="modalMatchText" class="text-xs text-[var(--fg)] leading-relaxed whitespace-pre-line"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-xl p-3 text-xs">
+          <div><span class="text-[var(--muted)]">Mã thông báo:</span> <span id="modalCode" class="font-mono font-semibold text-[var(--fg)]"></span></div>
+          <div><span class="text-[var(--muted)]">Địa điểm:</span> <span id="modalProvince" class="font-medium text-[var(--fg)]"></span></div>
+          <div><span class="text-[var(--muted)]">Ngày đăng:</span> <span id="modalPublish" class="font-medium text-[var(--fg)]"></span></div>
+          <div><span class="text-[var(--muted)]">Hạn đóng thầu:</span> <span id="modalClose" class="font-medium text-[var(--fg)]"></span></div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
+        <button id="btnCopyCode" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)] cursor-pointer">
+          Sao chép mã
+        </button>
+        <a id="modalOpenUrl" href="#" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90 transition">
+          Mở trên Mua sắm công ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let PORTAL_DATA = { updated: "", sheet: "", pfx: "", products: [], matched: [], etbmt: [], ycbg: [] };
+    let matchByCode = {};
+
+    const state = {
+      tab: "matched",
+      search: "",
+      province: "",
+      onlyKhop: false,
+      onlyUrgent: false,
+      showInsights: true,
+      collapsedDates: {},
+      localOverrides: JSON.parse(localStorage.getItem("gg_portal_overrides") || "{}"),
+    };
+
+    function applyTheme(isDark) {
+      document.documentElement.classList.toggle("dark", isDark);
+      document.getElementById("btnTheme").textContent = isDark ? "Giao diện sáng" : "Giao diện tối";
+      localStorage.setItem("gg_portal_theme", isDark ? "dark" : "light");
+    }
+
+    function fullUrl(u) {
+      if (!u) return "";
+      return u.startsWith("~") ? PORTAL_DATA.pfx + u.slice(1) : u;
+    }
+
+    function parseCloseDaysLeft(closeStr) {
+      const matches = [...String(closeStr || "").matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)];
+      if (!matches.length) return null;
+      const last = matches[matches.length - 1];
+      const d = Number(last[1]), m = Number(last[2]) - 1, y = Number(last[3]);
+      const endMs = Date.UTC(y, m, d, 16, 59);
+      return Math.ceil((endMs - Date.now()) / 86400000);
+    }
+
+    function getEffectiveStatus(item) {
+      if (state.localOverrides[item.c] !== undefined) return state.localOverrides[item.c];
+      return item.s === 1 ? 1 : 0;
+    }
+
+    function toggleItemStatus(code, currentStatus) {
+      state.localOverrides[code] = currentStatus === 1 ? 0 : 1;
+      localStorage.setItem("gg_portal_overrides", JSON.stringify(state.localOverrides));
+      renderAll();
+    }
+
+    function extractProductChips(matchStr) {
+      if (!matchStr) return [];
+      const beforeItems = matchStr.split("• Hạng mục")[0];
+      return beforeItems
+        .split(/\s*[|/]\s*/)
+        .map(s => s.replace(/\[.*?\]/g, "").trim())
+        .filter(s => s.length > 3 && !s.toLowerCase().startsWith("chuyên khoa"))
+        .slice(0, 4);
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    async function loadData() {
+      const btn = document.getElementById("btnReload");
+      btn.textContent = "Đang tải...";
+      try {
+        const resp = await fetch("./data.json?t=" + Date.now(), { cache: "no-store" });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        PORTAL_DATA = await resp.json();
+        matchByCode = {};
+        (PORTAL_DATA.matched || []).forEach(m => { matchByCode[m.c] = m; });
+
+        document.getElementById("lastUpdated").textContent = PORTAL_DATA.updated || "--";
+        if (PORTAL_DATA.sheet) document.getElementById("sheetLink").href = PORTAL_DATA.sheet;
+
+        const provSet = new Set();
+        [...(PORTAL_DATA.matched || []), ...(PORTAL_DATA.etbmt || []), ...(PORTAL_DATA.ycbg || [])].forEach(x => { if (x.p) provSet.add(x.p); });
+        const sel = document.getElementById("provinceSelect");
+        const prevVal = sel.value;
+        sel.innerHTML = '<option value="">Tất cả tỉnh (16 tỉnh)</option>';
+        Array.from(provSet).sort((a, b) => a.localeCompare(b, "vi")).forEach(p => {
+          const opt = document.createElement("option");
+          opt.value = p;
+          opt.textContent = p;
+          sel.appendChild(opt);
+        });
+        sel.value = prevVal;
+
+        renderAll();
+      } catch (err) {
+        document.getElementById("feedContainer").innerHTML = `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center text-sm text-[var(--muted)]">
+            Không tải được dữ liệu (${esc(err.message)}). Bấm <b>↻ Làm mới</b> để thử lại.
+          </div>`;
+      } finally {
+        btn.textContent = "↻ Làm mới";
+      }
+    }
+
+    function bindEvents() {
+      applyTheme(localStorage.getItem("gg_portal_theme") === "dark");
+
+      document.getElementById("btnTheme").addEventListener("click", () => {
+        applyTheme(!document.documentElement.classList.contains("dark"));
+      });
+      document.getElementById("btnReload").addEventListener("click", loadData);
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => { state.tab = btn.dataset.tab; renderAll(); });
+      });
+
+      document.querySelectorAll(".kpi-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const j = btn.dataset.jump;
+          if (j === "urgent") { state.tab = "matched"; state.onlyUrgent = !state.onlyUrgent; }
+          else { state.tab = j; state.onlyUrgent = false; }
+          renderAll();
+        });
+      });
+
+      document.getElementById("searchInput").addEventListener("input", e => {
+        state.search = e.target.value.trim().toLowerCase();
+        renderFeed();
+      });
+
+      document.getElementById("provinceSelect").addEventListener("change", e => {
+        state.province = e.target.value;
+        renderAll();
+      });
+
+      document.getElementById("btnOnlyKhop").addEventListener("click", () => {
+        state.onlyKhop = !state.onlyKhop;
+        renderAll();
+      });
+
+      document.getElementById("btnOnlyUrgent").addEventListener("click", () => {
+        state.onlyUrgent = !state.onlyUrgent;
+        renderAll();
+      });
+
+      document.getElementById("btnResetFilters").addEventListener("click", () => {
+        state.search = ""; state.province = ""; state.onlyKhop = false; state.onlyUrgent = false;
+        document.getElementById("searchInput").value = "";
+        document.getElementById("provinceSelect").value = "";
+        renderAll();
+      });
+
+      document.getElementById("btnToggleInsights").addEventListener("click", () => {
+        state.showInsights = !state.showInsights;
+        document.getElementById("insightsPanel").classList.toggle("hidden", !state.showInsights);
+        document.getElementById("btnToggleInsights").textContent = state.showInsights ? "Ẩn biểu đồ" : "Hiện biểu đồ";
+      });
+
+      document.getElementById("btnCloseModal").addEventListener("click", closeModal);
+      document.getElementById("detailModal").addEventListener("click", e => {
+        if (e.target.id === "detailModal") closeModal();
+      });
+    }
+
+    function renderAll() {
+      const allUnique = new Map();
+      [...(PORTAL_DATA.etbmt || []), ...(PORTAL_DATA.ycbg || []), ...(PORTAL_DATA.matched || [])].forEach(it => {
+        if (!allUnique.has(it.c)) allUnique.set(it.c, it);
+      });
+      const urgentCount = (PORTAL_DATA.matched || []).filter(m => {
+        const d = parseCloseDaysLeft(m.e);
+        return d !== null && d >= 0 && d <= 5;
+      }).length;
+
+      document.getElementById("kpiMatched").textContent = (PORTAL_DATA.matched || []).length;
+      document.getElementById("kpiEtbmt").textContent = (PORTAL_DATA.etbmt || []).length;
+      document.getElementById("kpiYcbg").textContent = (PORTAL_DATA.ycbg || []).length;
+      document.getElementById("kpiUrgent").textContent = urgentCount;
+      document.getElementById("cntMatched").textContent = (PORTAL_DATA.matched || []).length;
+      document.getElementById("cntEtbmt").textContent = (PORTAL_DATA.etbmt || []).length;
+      document.getElementById("cntYcbg").textContent = (PORTAL_DATA.ycbg || []).length;
+
+      const etbmtKhop = (PORTAL_DATA.etbmt || []).filter(x => x.s === 1).length;
+      const ycbgKhop = (PORTAL_DATA.ycbg || []).filter(x => x.s === 1).length;
+      document.getElementById("kpiEtbmtSub").textContent = `${etbmtKhop} gói khớp danh mục`;
+      document.getElementById("kpiYcbgSub").textContent = `${ycbgKhop} báo giá khớp danh mục`;
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.className = "tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer " +
+          (active ? "bg-[var(--primary)] text-[var(--primary-fg)] shadow-sm" : "text-[var(--muted)] hover:bg-[var(--secondary)] hover:text-[var(--fg)]");
+      });
+
+      const fk = document.getElementById("btnOnlyKhop");
+      fk.className = "px-3 py-2 rounded-xl text-xs font-medium border transition cursor-pointer " +
+        (state.onlyKhop ? "bg-[var(--success)] text-white border-transparent" : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]");
+
+      const fu = document.getElementById("btnOnlyUrgent");
+      fu.className = "px-3 py-2 rounded-xl text-xs font-medium border transition cursor-pointer " +
+        (state.onlyUrgent ? "bg-[var(--warning)] text-white border-transparent" : "border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]");
+
+      const hasFilters = !!(state.search || state.province || state.onlyKhop || state.onlyUrgent);
+      document.getElementById("btnResetFilters").classList.toggle("hidden", !hasFilters);
+      document.getElementById("filterControls").classList.toggle("hidden", state.tab === "products");
+
+      renderInsights(Array.from(allUnique.values()));
+      renderFeed();
+    }
+
+    function renderInsights(allItems) {
+      const pCount = {};
+      allItems.forEach(it => {
+        const p = it.p || "Khác";
+        if (!pCount[p]) pCount[p] = { total: 0, khop: 0 };
+        pCount[p].total++;
+        if (it.s === 1 || matchByCode[it.c]) pCount[p].khop++;
+      });
+      const topProv = Object.entries(pCount).sort((a, b) => b[1].total - a[1].total).slice(0, 6);
+      const maxP = topProv.length ? topProv[0][1].total : 1;
+
+      document.getElementById("provinceBars").innerHTML = topProv.map(([prov, st]) => {
+        const pct = Math.max(8, Math.round((st.total / maxP) * 100));
+        const khopPct = st.total ? Math.round((st.khop / st.total) * 100) : 0;
+        const active = state.province === prov;
+        return `
+          <button type="button" onclick="pickProvince('${esc(prov)}')" class="w-full text-left group cursor-pointer">
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="font-medium ${active ? "text-[var(--primary)] font-bold" : "text-[var(--fg)]"} group-hover:text-[var(--primary)]">${esc(prov)}</span>
+              <span class="text-[var(--muted)] tabular-nums">${st.total} gói ${st.khop ? `· <span class="text-[var(--success)] font-medium">${st.khop} khớp</span>` : ""}</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[var(--secondary)] overflow-hidden">
+              <div class="h-full rounded-full bg-[var(--chart-1)] relative overflow-hidden transition-all" style="width:${pct}%">
+                <div class="h-full bg-[var(--success)]" style="width:${khopPct}%"></div>
+              </div>
+            </div>
+          </button>`;
+      }).join("");
+
+      const dCount = {};
+      allItems.forEach(it => {
+        const dk = it.dk || "Khác";
+        if (!dCount[dk]) dCount[dk] = { total: 0, khop: 0 };
+        dCount[dk].total++;
+        if (it.s === 1 || matchByCode[it.c]) dCount[dk].khop++;
+      });
+      const days = Object.entries(dCount).sort((a, b) => {
+        const toN = s => { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? Number(m[3] + m[2] + m[1]) : 0; };
+        return toN(b[0]) - toN(a[0]);
+      }).slice(0, 6);
+      const maxD = Math.max(1, ...days.map(x => x[1].total));
+
+      document.getElementById("dailyBars").innerHTML = days.map(([dk, st]) => {
+        const pct = Math.max(10, Math.round((st.total / maxD) * 100));
+        const khopPct = st.total ? Math.round((st.khop / st.total) * 100) : 0;
+        return `
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="font-medium text-[var(--fg)] tabular-nums">${esc(dk)}</span>
+              <span class="text-[var(--muted)] tabular-nums">${st.total} gói ${st.khop ? `· <span class="text-[var(--success)] font-medium">${st.khop} khớp</span>` : ""}</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-[var(--secondary)] overflow-hidden">
+              <div class="h-full rounded-full bg-[var(--border)] overflow-hidden flex" style="width:${pct}%">
+                <div class="h-full bg-[var(--success)]" style="width:${khopPct}%"></div>
+              </div>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    window.pickProvince = function(p) {
+      state.province = (state.province === p) ? "" : p;
+      document.getElementById("provinceSelect").value = state.province;
+      renderAll();
+    };
+
+    window.toggleDateGroup = function(dk) {
+      state.collapsedDates[dk] = !state.collapsedDates[dk];
+      renderFeed();
+    };
+
+    window.onToggleStatus = function(code, cur) {
+      toggleItemStatus(code, cur);
+    };
+
+    window.openDetail = function(code, tabName) {
+      const list = tabName === "matched" ? PORTAL_DATA.matched : (tabName === "ycbg" ? PORTAL_DATA.ycbg : PORTAL_DATA.etbmt);
+      const item = (list || []).find(x => x.c === code) || matchByCode[code];
+      if (!item) return;
+      const mInfo = matchByCode[code];
+      const url = fullUrl(item.u || (mInfo && mInfo.u) || "");
+      const isKhop = getEffectiveStatus(item) === 1;
+
+      document.getElementById("modalBadges").innerHTML = `
+        <span class="px-2 py-0.5 rounded-md text-xs font-semibold ${isKhop ? "bg-[var(--success)] text-white" : "bg-[var(--secondary)] text-[var(--muted)]"}">${isKhop ? "Khớp Golden Gate" : "Không khớp"}</span>
+        <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)]">${esc(item.t)}</span>
+        ${mInfo && mInfo.l ? `<span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--primary)] border border-[var(--border)]">${esc(mInfo.l)}</span>` : ""}
+      `;
+      document.getElementById("modalHospital").textContent = item.h;
+      document.getElementById("modalTitle").textContent = item.n;
+      document.getElementById("modalCode").textContent = item.c;
+      document.getElementById("modalProvince").textContent = item.p;
+      document.getElementById("modalPublish").textContent = item.d || "--";
+      document.getElementById("modalClose").textContent = item.e || "--";
+
+      const matchBox = document.getElementById("modalMatchBox");
+      if (mInfo && mInfo.m) {
+        matchBox.classList.remove("hidden");
+        document.getElementById("modalMatchText").textContent = mInfo.m;
+      } else {
+        matchBox.classList.add("hidden");
+      }
+
+      const openLink = document.getElementById("modalOpenUrl");
+      openLink.href = url || "#";
+      openLink.classList.toggle("hidden", !url);
+
+      document.getElementById("btnCopyCode").onclick = () => {
+        navigator.clipboard.writeText(item.c).then(() => {
+          document.getElementById("btnCopyCode").textContent = "Đã sao chép ✓";
+          setTimeout(() => { document.getElementById("btnCopyCode").textContent = "Sao chép mã"; }, 1500);
+        });
+      };
+
+      document.getElementById("detailModal").classList.remove("hidden");
+    };
+
+    function closeModal() {
+      document.getElementById("detailModal").classList.add("hidden");
+    }
+
+    function renderFeed() {
+      const container = document.getElementById("feedContainer");
+
+      if (state.tab === "products") {
+        container.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            ${(PORTAL_DATA.products || []).map((p, idx) => `
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-col justify-between gap-2.5 shadow-sm">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--primary)]">${esc(p.g)}</span>
+                    <span class="text-xs font-mono text-[var(--muted)]">#${idx + 1}</span>
+                  </div>
+                  <h3 class="text-sm font-bold text-[var(--fg)] leading-snug">${esc(p.n)}</h3>
+                  <p class="text-xs text-[var(--muted)] leading-relaxed">${esc(p.s)}</p>
+                </div>
+                <div class="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs">
+                  <span class="text-[var(--muted)]">Hãng / Xuất xứ</span>
+                  <span class="font-medium text-[var(--fg)]">${esc(p.b)}</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>`;
+        return;
+      }
+
+      const source = state.tab === "matched" ? (PORTAL_DATA.matched || []) : (state.tab === "ycbg" ? (PORTAL_DATA.ycbg || []) : (PORTAL_DATA.etbmt || []));
+      const filtered = source.filter(it => {
+        if (state.province && it.p !== state.province) return false;
+        const isKhop = getEffectiveStatus(it) === 1;
+        if (state.onlyKhop && !isKhop) return false;
+        if (state.onlyUrgent) {
+          const days = parseCloseDaysLeft(it.e);
+          if (days === null || days < 0 || days > 5) return false;
+        }
+        if (state.search) {
+          const m = matchByCode[it.c];
+          const hay = `${it.h} ${it.n} ${it.c} ${it.p} ${m ? m.m : ""}`.toLowerCase();
+          if (!hay.includes(state.search)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-10 text-center space-y-2 shadow-sm">
+            <div class="text-sm font-semibold text-[var(--fg)]">Không tìm thấy gói thầu phù hợp bộ lọc</div>
+            <p class="text-xs text-[var(--muted)]">Thử xóa bớt bộ lọc hoặc chuyển sang tab khác để xem đầy đủ danh sách.</p>
+          </div>`;
+        return;
+      }
+
+      const groups = [];
+      const gmap = {};
+      filtered.forEach(it => {
+        const dk = it.dk || "Khác";
+        if (!gmap[dk]) { gmap[dk] = []; groups.push(dk); }
+        gmap[dk].push(it);
+      });
+
+      container.innerHTML = groups.map((dk, gIdx) => {
+        const list = gmap[dk];
+        const khopCnt = list.filter(x => getEffectiveStatus(x) === 1).length;
+        const isCollapsed = state.search ? false : (state.collapsedDates[dk] !== undefined ? state.collapsedDates[dk] : gIdx >= 2);
+
+        const cardsHtml = isCollapsed ? "" : `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3">
+            ${list.map(it => {
+              const isKhop = getEffectiveStatus(it) === 1;
+              const mInfo = matchByCode[it.c];
+              const chips = extractProductChips(it.m || (mInfo && mInfo.m) || "");
+              const daysLeft = parseCloseDaysLeft(it.e);
+              const url = fullUrl(it.u || (mInfo && mInfo.u) || "");
+
+              let deadlineBadge = "";
+              if (daysLeft !== null) {
+                if (daysLeft < 0) deadlineBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--muted)]">Đã đóng</span>`;
+                else if (daysLeft <= 4) deadlineBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--warning)] text-white">Còn ${daysLeft} ngày</span>`;
+                else deadlineBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--fg)]">Còn ${daysLeft} ngày</span>`;
+              }
+
+              return `
+                <article class="bg-[var(--card)] border ${isKhop ? "border-[var(--success)]" : "border-[var(--border)]"} rounded-2xl p-4 flex flex-col justify-between gap-3 transition hover:shadow-md shadow-sm ${isKhop ? "" : "struck-card"}">
+                  <div class="space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-md text-xs font-semibold ${it.t.toLowerCase().includes("báo giá") ? "bg-[var(--chart-2)] text-white" : "bg-[var(--chart-1)] text-white"}">${it.t.toLowerCase().includes("báo giá") ? "YCBG" : "E-TBMT"}</span>
+                        <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--fg)]">${esc(it.p)}</span>
+                        ${deadlineBadge}
+                      </div>
+                      <button type="button" onclick="onToggleStatus('${esc(it.c)}', ${isKhop ? 1 : 0})" title="Bấm để chuyển Khớp / Gạch ngang Không khớp" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border transition cursor-pointer ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
+                        ${isKhop ? "✓ Khớp" : "✕ Không khớp"}
+                      </button>
+                    </div>
+
+                    <div>
+                      <div class="tender-hospital text-xs font-semibold text-[var(--primary)] uppercase tracking-wide">${esc(it.h)}</div>
+                      <h3 class="tender-title text-sm font-semibold text-[var(--fg)] leading-snug mt-0.5 line-clamp-2">${esc(it.n)}</h3>
+                    </div>
+
+                    ${chips.length ? `
+                      <div class="flex flex-wrap gap-1.5">
+                        ${chips.map(ch => `<span class="px-2 py-0.5 rounded-md text-xs bg-[var(--secondary)] text-[var(--fg)] border border-[var(--border)]">${esc(ch)}</span>`).join("")}
+                      </div>` : ""}
+                  </div>
+
+                  <div class="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="text-[var(--muted)] space-x-2">
+                      <span class="font-mono font-medium text-[var(--fg)]">${esc(it.c)}</span>
+                      <span>·</span>
+                      <span>Đăng: ${esc(it.d)}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <button type="button" onclick="openDetail('${esc(it.c)}', '${state.tab}')" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--fg)] hover:opacity-85 cursor-pointer">
+                        Chi tiết
+                      </button>
+                      ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-fg)] hover:opacity-90">Mở thầu ↗</a>` : ""}
+                    </div>
+                  </div>
+                </article>`;
+            }).join("")}
+          </div>`;
+
+        return `
+          <section class="space-y-1">
+            <button type="button" onclick="toggleDateGroup('${esc(dk)}')" class="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] transition cursor-pointer shadow-sm">
+              <div class="flex items-center gap-2.5">
+                <span class="w-6 h-6 rounded-lg bg-[var(--secondary)] text-[var(--fg)] flex items-center justify-center text-xs font-bold">${isCollapsed ? "+" : "−"}</span>
+                <span class="text-sm font-bold text-[var(--fg)]">Ngày ${esc(dk)}</span>
+                <span class="text-xs text-[var(--muted)]">${list.length} gói</span>
+                ${khopCnt > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)] text-white">${khopCnt} Khớp</span>` : ""}
+              </div>
+              <span class="text-xs text-[var(--muted)]">${isCollapsed ? "Mở xem" : "Thu gọn"}</span>
+            </button>
+            ${cardsHtml}
+          </section>`;
+      }).join("");
+    }
+
+    bindEvents();
+    loadData();
+  </script>
+</body>
+</html>
