@@ -198,7 +198,7 @@ function regroupTabByDate_(sh, numCols, pubCol0Idx, linkCol0Idx, statusCol0Idx, 
   sh.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   meta.forEach(m => {
     const hdr = sh.getRange(m.hRow, 1, 1, numCols);
-    hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontLine("none").setFontWeight("bold");
+    hdr.merge().setBackground(m.isNewest ? "#E3F0FC" : "#EDF2FA").setFontColor("#0F4C81").setFontLine("none").setFontWeight("bold").setHorizontalAlignment("left");
     if (m.count > 0) {
       for (let j = 0; j < m.count; j++) {
         applyRowVisualStyle_(sh, m.startR + j, numCols, linkCol0Idx, m.khopFlags[j], m.urls[j]);
