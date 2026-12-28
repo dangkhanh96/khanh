@@ -1,9 +1,10 @@
-name: Golden Gate – Quét Thầu Y Tế Tự Động (07:00–18:00)
+name: Golden Gate – Quét Thầu Y Tế Tự Động (07:00–18:45)
 
 on:
   schedule:
-    # Tự động quét mỗi 1 tiếng trong giờ hành chính: 07:00 – 18:00 giờ VN (00:00 – 11:00 UTC)
-    - cron: '17 0-11 * * *'
+    # Chạy dự phòng mỗi 30 phút (phút :17 và :47 lệch giờ cao điểm) từ 07:17 – 18:47 giờ VN (00:17 – 11:47 UTC)
+    # Nếu GitHub có nghẽn/bỏ qua 1 khung giờ thì 30 phút sau tự chạy bù ngay, không bao giờ bỏ lỡ gói thầu
+    - cron: '17,47 0-11 * * *'
   workflow_dispatch:
     inputs:
       lookback_days:
@@ -20,7 +21,7 @@ permissions:
 
 concurrency:
   group: goldengate-tender-scan
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   scan-tenders:
@@ -43,18 +44,32 @@ jobs:
           playwright install-deps chromium
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
 
-      - name: Chạy quét ngầm E-TBMT & Yêu cầu báo giá → Đồng bộ Google Sheets
+      - name: Chạy quét ngầm E-TBMT & Yêu cầu báo giá (tự thử lại tối đa 3 lần nếu nghẽn)
         env:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '7' }}
           MAX_DETAILS: ${{ github.event.inputs.max_details || '30' }}
         run: |
-          xvfb-run -a -s "-screen 0 1440x900x24" python3 -u run_scan.py
+          for attempt in 1 2 3; do
+            echo "=== Lần thử $attempt/3 ==="
+            if xvfb-run -a -s "-screen 0 1440x900x24" python3 -u run_scan.py; then
+              echo "Quét thành công ở lần thử $attempt!"
+              exit 0
+            fi
+            echo "Lần thử $attempt bị lỗi/nghẽn — chờ 20 giây rồi thử lại..."
+            sleep 20
+          done
+          echo "Thất bại sau 3 lần thử!"
+          exit 1
 
       - name: Cập nhật giao diện Web (GitHub Pages)
         run: |
           git config user.name "Golden Gate Bot"
           git config user.email "bot@goldengate.local"
           git add docs/data.json
-          git diff --staged --quiet || (git commit -m "Auto-update web portal data.json" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Auto-update web portal data.json"
+            git pull --rebase origin main || true
+            git push
+          fi
