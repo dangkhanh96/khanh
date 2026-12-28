@@ -1,10 +1,11 @@
-name: Golden Gate – Quét Thầu Y Tế Tự Động (07:00–18:45)
+name: Golden Gate – Quét Sáng Sớm (07:23 & 08:41)
 
 on:
   schedule:
-    # Chạy dự phòng mỗi 30 phút (phút :17 và :47 lệch giờ cao điểm) từ 07:17 – 18:47 giờ VN (00:17 – 11:47 UTC)
-    # Nếu GitHub có nghẽn/bỏ qua 1 khung giờ thì 30 phút sau tự chạy bù ngay, không bao giờ bỏ lỡ gói thầu
-    - cron: '17,47 0-11 * * *'
+    # 07:23 & 08:41 giờ VN (Thứ 2 – Thứ 7)
+    - cron: '23 0 * * 1-6'
+    - cron: '41 1 * * 1-6'
+  workflow_call: {}
   workflow_dispatch:
     inputs:
       lookback_days:
@@ -21,7 +22,7 @@ permissions:
 
 concurrency:
   group: goldengate-tender-scan
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   scan-tenders:
