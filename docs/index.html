@@ -171,6 +171,9 @@
           <button data-tab="products" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
             Danh mục 14 SP
           </button>
+          <button data-tab="deleted" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer">
+            Danh sách Đã xóa (<span id="cntDeleted">0</span>)
+          </button>
         </div>
         <button id="btnToggleInsights" type="button" class="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:bg-[var(--secondary)] cursor-pointer shrink-0">
           Ẩn biểu đồ
@@ -327,9 +330,53 @@
     }
 
     function toggleItemStatus(code, currentStatus) {
+      if (!state.isAdmin) return;
       state.localOverrides[code] = currentStatus === 1 ? 0 : 1;
       localStorage.setItem("gg_portal_overrides", JSON.stringify(state.localOverrides));
       renderAll();
+    }
+
+    const deletedSet = new Set(JSON.parse(localStorage.getItem("gg_portal_deleted") || "[]"));
+
+    function isDeleted(code) {
+      return deletedSet.has(code);
+    }
+
+    function saveDeleted() {
+      localStorage.setItem("gg_portal_deleted", JSON.stringify(Array.from(deletedSet)));
+    }
+
+    window.onDeleteItem = function(code) {
+      if (!state.isAdmin) return;
+      deletedSet.add(code);
+      saveDeleted();
+      renderAll();
+    };
+
+    window.onRestoreItem = function(code) {
+      if (!state.isAdmin) return;
+      deletedSet.delete(code);
+      saveDeleted();
+      renderAll();
+    };
+
+    function toPubTs(dstr) {
+      const m = String(dstr || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (!m) return 0;
+      const t = String(dstr || "").match(/(\d{1,2}):(\d{2})/);
+      const hh = t ? Number(t[1]) : 0, mm = t ? Number(t[2]) : 0;
+      return (((Number(m[3]) * 100 + Number(m[2])) * 100 + Number(m[1])) * 100 + hh) * 100 + mm;
+    }
+
+    function getDeletedItems() {
+      const byCode = new Map();
+      (PORTAL_DATA.deleted || []).forEach(it => { if (it.c) byCode.set(it.c, it); });
+      [...(PORTAL_DATA.matched || []), ...(PORTAL_DATA.etbmt || []), ...(PORTAL_DATA.ycbg || [])].forEach(it => {
+        if (it.c && deletedSet.has(it.c) && !byCode.has(it.c)) byCode.set(it.c, it);
+      });
+      const list = Array.from(byCode.values());
+      list.sort((a, b) => toPubTs(b.d) - toPubTs(a.d));
+      return list;
     }
 
     function extractProductChips(matchStr) {
@@ -483,25 +530,31 @@
     }
 
     function renderAll() {
+      const activeMatched = (PORTAL_DATA.matched || []).filter(x => !isDeleted(x.c));
+      const activeEtbmt = (PORTAL_DATA.etbmt || []).filter(x => !isDeleted(x.c));
+      const activeYcbg = (PORTAL_DATA.ycbg || []).filter(x => !isDeleted(x.c));
+      const deletedList = getDeletedItems();
+
       const allUnique = new Map();
-      [...(PORTAL_DATA.etbmt || []), ...(PORTAL_DATA.ycbg || []), ...(PORTAL_DATA.matched || [])].forEach(it => {
+      [...activeEtbmt, ...activeYcbg, ...activeMatched].forEach(it => {
         if (!allUnique.has(it.c)) allUnique.set(it.c, it);
       });
-      const urgentCount = (PORTAL_DATA.matched || []).filter(m => {
+      const urgentCount = activeMatched.filter(m => {
         const d = parseCloseDaysLeft(m.e);
         return d !== null && d >= 0 && d <= 5;
       }).length;
 
-      document.getElementById("kpiMatched").textContent = (PORTAL_DATA.matched || []).length;
-      document.getElementById("kpiEtbmt").textContent = (PORTAL_DATA.etbmt || []).length;
-      document.getElementById("kpiYcbg").textContent = (PORTAL_DATA.ycbg || []).length;
+      document.getElementById("kpiMatched").textContent = activeMatched.length;
+      document.getElementById("kpiEtbmt").textContent = activeEtbmt.length;
+      document.getElementById("kpiYcbg").textContent = activeYcbg.length;
       document.getElementById("kpiUrgent").textContent = urgentCount;
-      document.getElementById("cntMatched").textContent = (PORTAL_DATA.matched || []).length;
-      document.getElementById("cntEtbmt").textContent = (PORTAL_DATA.etbmt || []).length;
-      document.getElementById("cntYcbg").textContent = (PORTAL_DATA.ycbg || []).length;
+      document.getElementById("cntMatched").textContent = activeMatched.length;
+      document.getElementById("cntEtbmt").textContent = activeEtbmt.length;
+      document.getElementById("cntYcbg").textContent = activeYcbg.length;
+      document.getElementById("cntDeleted").textContent = deletedList.length;
 
-      const etbmtKhop = (PORTAL_DATA.etbmt || []).filter(x => x.s === 1).length;
-      const ycbgKhop = (PORTAL_DATA.ycbg || []).filter(x => x.s === 1).length;
+      const etbmtKhop = activeEtbmt.filter(x => getEffectiveStatus(x) === 1).length;
+      const ycbgKhop = activeYcbg.filter(x => getEffectiveStatus(x) === 1).length;
       document.getElementById("kpiEtbmtSub").textContent = `${etbmtKhop} gói khớp danh mục`;
       document.getElementById("kpiYcbgSub").textContent = `${ycbgKhop} báo giá khớp danh mục`;
 
@@ -603,7 +656,9 @@
     };
 
     window.openDetail = function(code, tabName) {
-      const list = tabName === "matched" ? PORTAL_DATA.matched : (tabName === "ycbg" ? PORTAL_DATA.ycbg : PORTAL_DATA.etbmt);
+      const list = tabName === "deleted"
+        ? getDeletedItems()
+        : (tabName === "matched" ? PORTAL_DATA.matched : (tabName === "ycbg" ? PORTAL_DATA.ycbg : PORTAL_DATA.etbmt));
       const item = (list || []).find(x => x.c === code) || matchByCode[code];
       if (!item) return;
       const mInfo = matchByCode[code];
@@ -674,7 +729,11 @@
         return;
       }
 
-      const source = state.tab === "matched" ? (PORTAL_DATA.matched || []) : (state.tab === "ycbg" ? (PORTAL_DATA.ycbg || []) : (PORTAL_DATA.etbmt || []));
+      const isDeletedTab = state.tab === "deleted";
+      const source = isDeletedTab
+        ? getDeletedItems()
+        : (state.tab === "matched" ? (PORTAL_DATA.matched || []) : (state.tab === "ycbg" ? (PORTAL_DATA.ycbg || []) : (PORTAL_DATA.etbmt || []))).filter(it => !isDeleted(it.c));
+
       const filtered = source.filter(it => {
         if (state.province && it.p !== state.province) return false;
         const isKhop = getEffectiveStatus(it) === 1;
@@ -692,10 +751,16 @@
       });
 
       if (!filtered.length) {
+        const emptyTitle = isDeletedTab && !state.search && !state.province && !state.onlyKhop && !state.onlyUrgent
+          ? "Chưa có gói thầu hoặc báo giá nào bị xóa"
+          : "Không tìm thấy gói thầu phù hợp bộ lọc";
+        const emptySub = isDeletedTab && !state.search && !state.province && !state.onlyKhop && !state.onlyUrgent
+          ? "Mở khóa Quản trị rồi bấm nút Xóa trên các gói không cần thiết để chuyển vào đây cho gọn."
+          : "Thử xóa bớt bộ lọc hoặc chuyển sang tab khác để xem đầy đủ danh sách.";
         container.innerHTML = `
           <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-10 text-center space-y-2 shadow-sm">
-            <div class="text-sm font-semibold text-[var(--fg)]">Không tìm thấy gói thầu phù hợp bộ lọc</div>
-            <p class="text-xs text-[var(--muted)]">Thử xóa bớt bộ lọc hoặc chuyển sang tab khác để xem đầy đủ danh sách.</p>
+            <div class="text-sm font-semibold text-[var(--fg)]">${emptyTitle}</div>
+            <p class="text-xs text-[var(--muted)]">${emptySub}</p>
           </div>`;
         return;
       }
@@ -706,6 +771,10 @@
         const dk = it.dk || "Khác";
         if (!gmap[dk]) { gmap[dk] = []; groups.push(dk); }
         gmap[dk].push(it);
+      });
+      groups.sort((a, b) => {
+        const toN = s => { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? Number(m[3] + m[2] + m[1]) : 0; };
+        return toN(b) - toN(a);
       });
 
       container.innerHTML = groups.map((dk, gIdx) => {
@@ -729,8 +798,16 @@
                 else deadlineBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--fg)]">Còn ${daysLeft} ngày</span>`;
               }
 
+              const topRightAction = isDeletedTab
+                ? (state.isAdmin
+                    ? `<button type="button" onclick="onRestoreItem('${esc(it.c)}')" title="Khôi phục về danh sách chính" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border border-[var(--primary)] bg-[var(--bg)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-fg)] transition cursor-pointer">↺ Khôi phục</button>`
+                    : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]">Đã xóa</span>`)
+                : (state.isAdmin
+                    ? `<button type="button" onclick="onToggleStatus('${esc(it.c)}', ${isKhop ? 1 : 0})" title="Bấm để chuyển Khớp / Gạch ngang Không khớp" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border transition cursor-pointer ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">${isKhop ? "✓ Khớp" : "✕ Không khớp"}</button>`
+                    : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">${isKhop ? "✓ Khớp" : "Không khớp"}</span>`);
+
               return `
-                <article class="bg-[var(--card)] border ${isKhop ? "border-[var(--success)]" : "border-[var(--border)]"} rounded-2xl p-4 flex flex-col justify-between gap-3 transition hover:shadow-md shadow-sm ${isKhop ? "" : "struck-card"}">
+                <article class="bg-[var(--card)] border ${!isDeletedTab && isKhop ? "border-[var(--success)]" : "border-[var(--border)]"} rounded-2xl p-4 flex flex-col justify-between gap-3 transition hover:shadow-md shadow-sm ${isDeletedTab ? "struck-card" : (isKhop ? "" : "struck-card")}">
                   <div class="space-y-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <div class="flex flex-wrap items-center gap-1.5">
@@ -738,13 +815,7 @@
                         <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--fg)]">${esc(it.p)}</span>
                         ${deadlineBadge}
                       </div>
-                      ${state.isAdmin ? `
-                        <button type="button" onclick="onToggleStatus('${esc(it.c)}', ${isKhop ? 1 : 0})" title="Bấm để chuyển Khớp / Gạch ngang Không khớp" class="px-2.5 py-0.5 rounded-full text-xs font-semibold border transition cursor-pointer ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
-                          ${isKhop ? "✓ Khớp" : "✕ Không khớp"}
-                        </button>` : `
-                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isKhop ? "bg-[var(--success)] text-white border-transparent" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">
-                          ${isKhop ? "✓ Khớp" : "Không khớp"}
-                        </span>`}
+                      ${topRightAction}
                     </div>
 
                     <div>
@@ -765,6 +836,7 @@
                       <span>Đăng: ${esc(it.d)}</span>
                     </div>
                     <div class="flex items-center gap-2">
+                      ${!isDeletedTab && state.isAdmin ? `<button type="button" onclick="onDeleteItem('${esc(it.c)}')" title="Chuyển vào Danh sách Đã xóa" class="px-2.5 py-1 rounded-lg font-medium border border-[var(--border)] text-red-500 hover:bg-red-500/10 cursor-pointer">🗑 Xóa</button>` : ""}
                       <button type="button" onclick="openDetail('${esc(it.c)}', '${state.tab}')" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--fg)] hover:opacity-85 cursor-pointer">
                         Chi tiết
                       </button>
@@ -782,7 +854,7 @@
                 <span class="w-6 h-6 rounded-lg bg-[var(--secondary)] text-[var(--fg)] flex items-center justify-center text-xs font-bold">${isCollapsed ? "+" : "−"}</span>
                 <span class="text-sm font-bold text-[var(--fg)]">Ngày ${esc(dk)}</span>
                 <span class="text-xs text-[var(--muted)]">${list.length} gói</span>
-                ${khopCnt > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)] text-white">${khopCnt} Khớp</span>` : ""}
+                ${!isDeletedTab && khopCnt > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)] text-white">${khopCnt} Khớp</span>` : ""}
               </div>
               <span class="text-xs text-[var(--muted)]">${isCollapsed ? "Mở xem" : "Thu gọn"}</span>
             </button>
